@@ -15,28 +15,29 @@ import AccessibilityNewIcon from '@mui/icons-material/AccessibilityNew';
 import CloseIcon from '@mui/icons-material/Close';
 import ContrastIcon from '@mui/icons-material/Contrast';
 import DarkModeIcon from '@mui/icons-material/DarkMode';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import LightModeIcon from '@mui/icons-material/LightMode';
 import MenuIcon from '@mui/icons-material/Menu';
 import SearchIcon from '@mui/icons-material/Search';
+import { buildSearchPath, navigate } from '../../lib/router';
 import logoSantarem from './santaremLogo.png';
 
-type NavItem = { label: string; hasMenu?: boolean };
+type NavItem = { label: string; href: string };
 
 const NAV_ITEMS: readonly NavItem[] = [
-  { label: 'Prefeitura', hasMenu: true },
-  { label: 'Câmara', hasMenu: true },
-  { label: 'Gastos' },
-  { label: 'Transparência' },
-  { label: 'Legislação' },
-  { label: 'Sobre' },
+  { label: 'Início', href: '#/' },
+  { label: 'Câmara', href: '#/camara' },
+  { label: 'Prefeito', href: '#/prefeito' },
+  { label: 'Gastos', href: '#/gastos' },
+  { label: 'Licitações', href: '#/licitacoes' },
+  { label: 'Sobre', href: '#/sobre' },
 ];
 
-const slugify = (value: string) =>
-  value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
+function isNavActive(activePath: string | undefined, href: string): boolean {
+  if (!activePath) return false;
+  const target = href.replace(/^#/, '');
+  if (target === '/') return activePath === '/';
+  return activePath === target || activePath.startsWith(`${target}/`);
+}
 
 const CONTAINER_SX = {
   maxWidth: 1440,
@@ -135,13 +136,31 @@ function UtilityBar({
             <Typography component="span" sx={{ fontSize: '0.76rem', fontWeight: 700, mr: 0.5 }}>
               Sua Santarém
             </Typography>
-            <Box component="a" href="#transparencia" sx={topLinkSx}>
+            <Box
+              component="a"
+              href="https://transparencia.santarem.pa.gov.br/"
+              target="_blank"
+              rel="noopener noreferrer"
+              sx={topLinkSx}
+            >
               Portal da Transparência
             </Box>
-            <Box component="a" href="#dados-abertos" sx={topLinkSx}>
+            <Box
+              component="a"
+              href="https://transparencia.santarem.pa.gov.br/base-de-dados-abertos"
+              target="_blank"
+              rel="noopener noreferrer"
+              sx={topLinkSx}
+            >
               Dados Abertos
             </Box>
-            <Box component="a" href="#camara" sx={topLinkSx}>
+            <Box
+              component="a"
+              href="https://sapl.santarem.pa.leg.br/"
+              target="_blank"
+              rel="noopener noreferrer"
+              sx={topLinkSx}
+            >
               Câmara Municipal
             </Box>
           </Box>
@@ -220,13 +239,13 @@ function UtilityBar({
               />
             </Box>
 
-            <Box component="a" href="#mapa-do-site" sx={topLinkSx}>
+            <Box component="a" href="#/sobre" sx={topLinkSx}>
               Mapa do Site
             </Box>
 
             <Box
               component="a"
-              href="#acessibilidade"
+              href="#/sobre"
               sx={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -258,7 +277,7 @@ function Brand() {
   return (
     <Box
       component="a"
-      href="/"
+      href="#/"
       aria-label="Sua Santarém — página inicial"
       sx={{
         display: 'flex',
@@ -337,8 +356,12 @@ function Brand() {
 }
 
 function SearchBar() {
+  const [query, setQuery] = useState('');
+  const [portal, setPortal] = useState('todos');
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    navigate(buildSearchPath(query, portal));
   };
 
   return (
@@ -372,7 +395,8 @@ function SearchBar() {
         <Box
           component="select"
           aria-label="Portal de busca"
-          defaultValue="todos"
+          value={portal}
+          onChange={(event) => setPortal(event.target.value)}
           sx={{
             border: 0,
             outline: 0,
@@ -405,6 +429,9 @@ function SearchBar() {
       >
         <InputBase
           fullWidth
+          name="q"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
           placeholder="O que você procura? Ex.: gastos, licitação ou vereador"
           slotProps={{ input: { 'aria-label': 'Buscar no portal' } }}
           sx={{
@@ -443,11 +470,13 @@ function MobileMenu({
   onClose,
   dark,
   onToggleDark,
+  activePath,
 }: {
   open: boolean;
   onClose: () => void;
   dark: boolean;
   onToggleDark: () => void;
+  activePath?: string;
 }) {
   return (
     <Drawer
@@ -475,22 +504,26 @@ function MobileMenu({
       </Box>
       <Divider sx={{ borderColor: 'var(--header-border)' }} />
       <List component="nav" aria-label="Navegação principal (mobile)" sx={{ py: 1 }}>
-        {NAV_ITEMS.map((item) => (
-          <ListItemButton
-            key={item.label}
-            component="a"
-            href={`#${slugify(item.label)}`}
-            onClick={onClose}
-            sx={{
-              color: 'inherit',
-              fontWeight: 600,
-              '&:hover': { bgcolor: 'var(--header-panel)' },
-            }}
-          >
-            <ListItemText primary={item.label} />
-            {item.hasMenu && <ExpandMoreIcon fontSize="small" sx={{ color: 'var(--header-muted)' }} />}
-          </ListItemButton>
-        ))}
+        {NAV_ITEMS.map((item) => {
+          const active = isNavActive(activePath, item.href);
+          return (
+            <ListItemButton
+              key={item.label}
+              component="a"
+              href={item.href}
+              onClick={onClose}
+              aria-current={active ? 'page' : undefined}
+              sx={{
+                color: 'inherit',
+                fontWeight: active ? 800 : 600,
+                bgcolor: active ? 'var(--header-panel-strong)' : 'transparent',
+                '&:hover': { bgcolor: 'var(--header-panel)' },
+              }}
+            >
+              <ListItemText primary={item.label} />
+            </ListItemButton>
+          );
+        })}
       </List>
       <Divider sx={{ borderColor: 'var(--header-border)' }} />
       <Box sx={{ p: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
@@ -514,7 +547,7 @@ function MobileMenu({
   );
 }
 
-const Header = () => {
+const Header = ({ activePath }: { activePath?: string }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [dark, setDark] = useState(false);
   const [highContrast, setHighContrast] = useState(false);
@@ -576,17 +609,23 @@ const Header = () => {
                 flexWrap: 'wrap',
               }}
             >
-              {NAV_ITEMS.map((item) => (
-                <Button
-                  key={item.label}
-                  component="a"
-                  href={`#${slugify(item.label)}`}
-                  endIcon={item.hasMenu ? <ExpandMoreIcon /> : undefined}
-                  sx={navButtonSx}
-                >
-                  {item.label}
-                </Button>
-              ))}
+              {NAV_ITEMS.map((item) => {
+                const active = isNavActive(activePath, item.href);
+                return (
+                  <Button
+                    key={item.label}
+                    component="a"
+                    href={item.href}
+                    aria-current={active ? 'page' : undefined}
+                    sx={{
+                      ...navButtonSx,
+                      ...(active ? { bgcolor: 'var(--header-panel-strong)' } : {}),
+                    }}
+                  >
+                    {item.label}
+                  </Button>
+                );
+              })}
             </Box>
 
             <IconButton
@@ -616,6 +655,7 @@ const Header = () => {
         onClose={() => setDrawerOpen(false)}
         dark={dark}
         onToggleDark={() => setDark((value) => !value)}
+        activePath={activePath}
       />
     </Box>
   );

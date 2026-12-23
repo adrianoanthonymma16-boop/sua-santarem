@@ -1,0 +1,32 @@
+export const tableSx = {
+  width: '100%',
+  borderCollapse: 'collapse',
+  fontSize: '0.88rem',
+  '& caption': {
+    textAlign: 'left',
+    color: 'var(--surface-muted)',
+    fontSize: '0.82rem',
+    pb: 1,
+  },
+  '& th': {
+    textAlign: 'left',
+    color: 'var(--surface-muted)',
+    fontSize: '0.76rem',
+    fontWeight: 800,
+    letterSpacing: '0.02em',
+    textTransform: 'uppercase',
+    py: 1,
+    px: 1,
+    borderBottom: '1px solid var(--surface-border)',
+    whiteSpace: 'nowrap',
+  },
+  '& td': {
+    py: 1.15,
+    px: 1,
+    borderBottom: '1px solid var(--surface-border)',
+    verticalAlign: 'top',
+    lineHeight: 1.5,
+  },
+  '& tr:last-of-type td': { borderBottom: 'none' },
+  '& .num': { textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' },
+} as const;

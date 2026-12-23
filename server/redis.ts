@@ -36,21 +36,22 @@ export async function getReadyRedis(): Promise<Redis | null> {
     return null;
   }
 
+  const pending = redis;
   await new Promise<void>((resolve) => {
     const timer = setTimeout(done, 1_500);
     function done() {
       clearTimeout(timer);
-      redis.off('ready', done);
-      redis.off('error', done);
-      redis.off('end', done);
+      pending.off('ready', done);
+      pending.off('error', done);
+      pending.off('end', done);
       resolve();
     }
-    redis.once('ready', done);
-    redis.once('error', done);
-    redis.once('end', done);
+    pending.once('ready', done);
+    pending.once('error', done);
+    pending.once('end', done);
   });
 
-  return redis.status === 'ready' ? redis : null;
+  return (pending.status as string) === 'ready' ? pending : null;
 }
 
 export async function closeRedis(): Promise<void> {

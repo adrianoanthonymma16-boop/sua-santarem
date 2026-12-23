@@ -1,6 +1,7 @@
 import { createServer, type ServerResponse } from 'node:http';
 
 import { checkDatabaseHealth, closePool } from './db.ts';
+import { handleMvpRequest } from './mvp.ts';
 import { closeRedis } from './redis.ts';
 import { handleSantaremRequest } from './santarem.ts';
 
@@ -34,6 +35,13 @@ const server = createServer(async (req, res) => {
 
   if (req.method === 'GET' && url.pathname.startsWith('/api/santarem/')) {
     const result = await handleSantaremRequest(url);
+    res.writeHead(result.status, result.headers);
+    res.end(result.body);
+    return;
+  }
+
+  if (req.method === 'GET' && url.pathname.startsWith('/api/mvp/')) {
+    const result = await handleMvpRequest(url);
     res.writeHead(result.status, result.headers);
     res.end(result.body);
     return;
