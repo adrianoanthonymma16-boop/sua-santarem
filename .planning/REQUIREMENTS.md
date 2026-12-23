@@ -67,22 +67,22 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| SEARCH-01 | TBD | Pending |
-| SEARCH-02 | TBD | Pending |
-| NAV-01 | TBD | Pending |
-| DATA-01 | TBD | Pending |
-| DATA-02 | TBD | Pending |
-| GASTOS-01 | TBD | Pending |
-| CONTENT-01 | TBD | Pending |
-| A11Y-01 | TBD | Pending |
-| RESP-01 | TBD | Pending |
-| TEST-01 | TBD | Pending |
+| SEARCH-01 | Phase 3 | Pending |
+| SEARCH-02 | Phase 3 | Pending |
+| NAV-01 | Phase 1 | Pending |
+| DATA-01 | Phase 2 | Pending |
+| DATA-02 | Phase 2 | Pending |
+| GASTOS-01 | Phase 2 | Pending |
+| CONTENT-01 | Phase 4 | Pending |
+| A11Y-01 | Phase 1 | Pending |
+| RESP-01 | Phase 1 | Pending |
+| TEST-01 | Phase 1 | Pending |
 
 **Coverage:**
 - v1 requirements: 10 total
-- Mapped to phases: 0
-- Unmapped: 10 (to be mapped by roadmapper)
+- Mapped to phases: 10
+- Unmapped: 0 ✓
 
 ---
 *Requirements defined: 2026-12-23*
-*Last updated: 2026-12-23 after initial definition*
+*Last updated: 2026-12-23 after roadmap creation*
