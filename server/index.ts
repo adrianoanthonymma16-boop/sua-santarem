@@ -1,9 +1,9 @@
 import { createServer, type ServerResponse } from 'node:http';
 
-import { checkDatabaseHealth, closePool } from './db.ts';
-import { handleMvpRequest } from './mvp.ts';
-import { closeRedis } from './redis.ts';
-import { handleSantaremRequest } from './santarem.ts';
+import { checkDatabaseHealth, closePool } from './db.js';
+import { handleMvpRequest } from './mvp.js';
+import { closeRedis } from './redis.js';
+import { handleSantaremRequest } from './santarem.js';
 
 const PORT = Number(process.env.API_PORT ?? 3001);
 const HOST = process.env.API_HOST ?? '127.0.0.1';

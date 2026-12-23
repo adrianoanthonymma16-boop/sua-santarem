@@ -17,6 +17,8 @@ function stop(code = 0) {
 
 const api = start(process.execPath, [
   '--env-file-if-exists=.env.local',
+  '--import',
+  'tsx',
   'server/index.ts',
 ]);
 

@@ -1,4 +1,4 @@
-import { readPostgresCache, readRedisCache } from './cache.ts';
+import { readPostgresCache, readRedisCache } from './cache.js';
 
 export type ApiResult = {
   status: number;

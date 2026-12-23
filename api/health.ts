@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-import { checkDatabaseHealth } from '../server/db.ts';
+import { checkDatabaseHealth } from '../server/db.js';
 
 export default async function handler(
   _request: IncomingMessage,

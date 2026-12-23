@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-import { handleSantaremRequest } from '../../server/santarem.ts';
+import { handleSantaremRequest } from '../../server/santarem.js';
 
 export default async function handler(
   request: IncomingMessage,

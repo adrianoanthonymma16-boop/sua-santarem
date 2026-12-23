@@ -4,7 +4,7 @@ import {
   readRedisCache,
   writeCache,
   writeRedisCache,
-} from './cache.ts';
+} from './cache.js';
 
 export const SOURCES = {
   transparencia: 'https://transparencia.santarem.pa.gov.br/api/v1',

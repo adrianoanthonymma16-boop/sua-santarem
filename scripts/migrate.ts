@@ -1,4 +1,4 @@
-import { closePool, getPool } from '../server/db.ts';
+import { closePool, getPool } from '../server/db.js';
 
 await getPool().query(`
   CREATE TABLE IF NOT EXISTS api_cache (

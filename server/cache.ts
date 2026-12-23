@@ -1,5 +1,5 @@
-import { getPool } from './db.ts';
-import { getReadyRedis } from './redis.ts';
+import { getPool } from './db.js';
+import { getReadyRedis } from './redis.js';
 
 const DEFAULT_TTL_SECONDS = Number(process.env.CACHE_TTL_SECONDS ?? 3600);
 const UPSTREAM_RATE_LIMIT_PER_MINUTE = Number(

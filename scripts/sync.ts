@@ -1,7 +1,7 @@
-import { writeCache } from '../server/cache.ts';
-import { closePool } from '../server/db.ts';
-import { closeRedis } from '../server/redis.ts';
-import type { Source } from '../server/santarem.ts';
+import { writeCache } from '../server/cache.js';
+import { closePool } from '../server/db.js';
+import { closeRedis } from '../server/redis.js';
+import type { Source } from '../server/santarem.js';
 
 const PREFEITURA = 'https://transparencia.santarem.pa.gov.br/api/v1';
 const SAPL = 'https://sapl.santarem.pa.leg.br/api';

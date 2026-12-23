@@ -2,7 +2,7 @@ import { attachDatabasePool } from '@vercel/functions';
 import { parseEnv } from '@neon/env';
 import { Pool } from 'pg';
 
-import config from '../neon.ts';
+import config from '../neon.js';
 
 let pool: Pool | undefined;
 

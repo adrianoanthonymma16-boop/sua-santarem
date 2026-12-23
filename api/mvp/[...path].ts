@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-import { handleMvpRequest } from '../../server/mvp.ts';
+import { handleMvpRequest } from '../../server/mvp.js';
 
 export default async function handler(
   request: IncomingMessage,
