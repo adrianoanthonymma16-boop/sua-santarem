@@ -1,0 +1,100 @@
+:root {
+  color-scheme: light;
+  --page-bg: #eef3f9;
+  --page-fg: #10233b;
+  --header-bg-top: #063a6b;
+  --header-bg: #0b5597;
+  --header-bg-deep: #073c6d;
+  --header-fg: #ffffff;
+  --header-muted: rgba(255, 255, 255, 0.82);
+  --header-border: rgba(255, 255, 255, 0.18);
+  --header-panel: rgba(255, 255, 255, 0.1);
+  --header-panel-strong: rgba(255, 255, 255, 0.18);
+  --accent: #f6c81f;
+  --accent-fg: #12243a;
+  --accent-hover: #ffd84a;
+  --surface: #ffffff;
+  --surface-fg: #12243a;
+  --surface-muted: #5b6b7f;
+  --surface-border: rgba(18, 36, 58, 0.1);
+  --focus-ring: #f6c81f;
+}
+
+html[data-theme='dark'] {
+  color-scheme: dark;
+  --page-bg: #061523;
+  --page-fg: #e8f0f8;
+  --header-bg-top: #041d33;
+  --header-bg: #072c4d;
+  --header-bg-deep: #031826;
+  --header-muted: rgba(232, 240, 248, 0.82);
+  --header-border: rgba(232, 240, 248, 0.18);
+  --header-panel: rgba(232, 240, 248, 0.08);
+  --header-panel-strong: rgba(232, 240, 248, 0.16);
+  --surface: #0d2135;
+  --surface-fg: #eaf2fa;
+  --surface-muted: #9fb3c8;
+  --surface-border: rgba(234, 242, 250, 0.14);
+  --focus-ring: #f6c81f;
+}
+
+html[data-contrast='high'] {
+  color-scheme: dark;
+  --page-bg: #000000;
+  --page-fg: #ffffff;
+  --header-bg-top: #000000;
+  --header-bg: #000000;
+  --header-bg-deep: #000000;
+  --header-fg: #ffffff;
+  --header-muted: #ffffff;
+  --header-border: #ffffff;
+  --header-panel: #111111;
+  --header-panel-strong: #222222;
+  --accent: #ffff00;
+  --accent-fg: #000000;
+  --accent-hover: #ffffff;
+  --surface: #000000;
+  --surface-fg: #ffffff;
+  --surface-muted: #ffffff;
+  --surface-border: #ffff00;
+  --focus-ring: #ffff00;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: var(--page-bg);
+  color: var(--page-fg);
+  font-family: 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.site-header a:focus-visible,
+.site-header button:focus-visible,
+.site-header [tabindex]:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
