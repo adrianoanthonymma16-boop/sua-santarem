@@ -1,5 +1,6 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import Box from '@mui/material/Box';
+import InputBase from '@mui/material/InputBase';
 import Typography from '@mui/material/Typography';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
@@ -15,6 +16,7 @@ import {
   StatCard,
   Surface,
 } from '../components/Page';
+import { PaginationControls } from '../components/PaginationControls';
 import { tableSx } from '../components/tableSx';
 import {
   formatBRL,
@@ -22,8 +24,10 @@ import {
   formatNumber,
   formatPercent,
   formatTimestamp,
+  normalizeText,
 } from '../lib/format';
 import { useMvp, type AnoMeses } from '../lib/mvp';
+import { usePagination } from '../lib/pagination';
 
 function signedBRL(value: number): string {
   return `${value > 0 ? '+' : ''}${formatBRL(value)}`;
@@ -37,6 +41,37 @@ function monthPaid(year: AnoMeses | undefined, month: number): number | null {
 function GastosPage() {
   const { state: anuaisState, retry: retryAnuais } = useMvp('gastos-anuais');
   const { state: gastosState, retry: retryGastos } = useMvp('gastos');
+  const [receiptFilter, setReceiptFilter] = useState('');
+
+  const unidades = useMemo(
+    () => (gastosState.status === 'success' ? gastosState.data.unidades : []),
+    [gastosState],
+  );
+
+  const comprovantes = useMemo(
+    () =>
+      gastosState.status === 'success'
+        ? gastosState.data.comprovantes.filter((item) => item.comprovanteUrl)
+        : [],
+    [gastosState],
+  );
+
+  const filteredComprovantes = useMemo(() => {
+    const query = normalizeText(receiptFilter);
+    if (!query) return comprovantes;
+    return comprovantes.filter((item) =>
+      normalizeText(
+        `${item.unidadeName ?? ''} ${item.numeroEmpenho} ${item.empenhoId} ${item.fornecedorPagamento} ${item.favorecido} ${item.natureza}`,
+      ).includes(query),
+    );
+  }, [comprovantes, receiptFilter]);
+
+  const unidadesPagination = usePagination(unidades, 10);
+  const comprovantesPagination = usePagination(
+    filteredComprovantes,
+    10,
+    normalizeText(receiptFilter),
+  );
 
   const sortedYears = useMemo(
     () =>
@@ -334,7 +369,7 @@ function GastosPage() {
               <StatCard label={`Pago em ${gastosState.data.mes}/${gastosState.data.ano}`} value={formatBRL(gastosState.data.meta.paid)} helper={`${formatNumber(gastosState.data.meta.total)} unidades no mês`} />
               <StatCard label="Empenhado no mês" value={formatBRL(gastosState.data.meta.effort)} />
               <StatCard label="Liquidado no mês" value={formatBRL(gastosState.data.meta.settle)} />
-              <StatCard label="Comprovantes disponíveis" value={formatNumber(gastosState.data.comprovantes.length)} helper="Amostra da unidade com maior gasto" />
+              <StatCard label="Comprovantes disponíveis" value={formatNumber(comprovantes.length)} helper="Ordens de pagamento das unidades com maior gasto" />
             </Box>
 
             <Surface component="section" aria-label="Unidades com maior gasto" sx={{ mb: 3 }}>
@@ -342,34 +377,46 @@ function GastosPage() {
                 title={`Unidades por gasto — ${gastosState.data.mes}/${gastosState.data.ano}`}
                 subtitle="As 15 unidades com maior valor pago no mês de referência."
               />
-              {gastosState.data.unidades.length === 0 ? (
+              {unidades.length === 0 ? (
                 <EmptyState>Nenhuma unidade com gasto publicado para o mês de referência.</EmptyState>
               ) : (
-                <Box sx={{ overflowX: 'auto' }}>
-                  <Box component="table" sx={tableSx}>
-                    <caption>Valores pagos, empenhados e liquidados por unidade orçamentária.</caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">Unidade</th>
-                        <th scope="col" className="num">Pago</th>
-                        <th scope="col" className="num">Empenhado</th>
-                        <th scope="col" className="num">Liquidado</th>
-                        <th scope="col" className="num">Dotação atualizada</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {gastosState.data.unidades.map((unit) => (
-                        <tr key={unit.id}>
-                          <td>{unit.name}</td>
-                          <td className="num">{formatBRL(unit.paid)}</td>
-                          <td className="num">{formatBRL(unit.effort)}</td>
-                          <td className="num">{formatBRL(unit.settle)}</td>
-                          <td className="num">{formatBRL(unit.budgetUpdated)}</td>
+                <>
+                  <Box sx={{ overflowX: 'auto' }}>
+                    <Box component="table" sx={tableSx}>
+                      <caption>Valores pagos, empenhados e liquidados por unidade orçamentária.</caption>
+                      <thead>
+                        <tr>
+                          <th scope="col">Unidade</th>
+                          <th scope="col" className="num">Pago</th>
+                          <th scope="col" className="num">Empenhado</th>
+                          <th scope="col" className="num">Liquidado</th>
+                          <th scope="col" className="num">Dotação atualizada</th>
                         </tr>
-                      ))}
-                    </tbody>
+                      </thead>
+                      <tbody>
+                        {unidadesPagination.pageItems.map((unit) => (
+                          <tr key={unit.id}>
+                            <td>{unit.name}</td>
+                            <td className="num">{formatBRL(unit.paid)}</td>
+                            <td className="num">{formatBRL(unit.effort)}</td>
+                            <td className="num">{formatBRL(unit.settle)}</td>
+                            <td className="num">{formatBRL(unit.budgetUpdated)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </Box>
                   </Box>
-                </Box>
+                  <PaginationControls
+                    page={unidadesPagination.page}
+                    pageCount={unidadesPagination.pageCount}
+                    total={unidadesPagination.total}
+                    start={unidadesPagination.start}
+                    end={unidadesPagination.end}
+                    onPageChange={unidadesPagination.setPage}
+                    itemLabel="unidades"
+                    ariaLabel="Paginação de unidades orçamentárias"
+                  />
+                </>
               )}
             </Surface>
 
@@ -377,68 +424,123 @@ function GastosPage() {
               <SectionHeading
                 id="comprovantes-title"
                 title="Comprovantes de pagamento"
-                subtitle="Ordens de pagamento em PDF da unidade com maior gasto no mês. Cada link abre o documento oficial no domínio da Prefeitura."
+                subtitle="Ordens de pagamento em PDF localizadas nas cinco unidades com maior volume de pagamento no mês. Cada link abre o documento oficial no domínio da Prefeitura."
               />
-              {gastosState.data.comprovantes.filter((item) => item.comprovanteUrl).length === 0 ? (
+              {comprovantes.length === 0 ? (
                 <EmptyState>
-                  Nenhum comprovante em PDF foi localizado para a amostra do mês.
+                  Nenhum comprovante em PDF foi localizado para as unidades do mês.
                   Consulte a{' '}
                   <ExternalLink href={gastosState.data.fonte}>base de dados abertos oficial</ExternalLink>.
                 </EmptyState>
               ) : (
-                <Box
-                  component="ul"
-                  sx={{
-                    listStyle: 'none',
-                    p: 0,
-                    m: 0,
-                    display: 'grid',
-                    gap: 1.5,
-                    gridTemplateColumns: { xs: '1fr', lg: 'repeat(2, minmax(0, 1fr))' },
-                  }}
-                >
-                  {gastosState.data.comprovantes
-                    .filter((item) => item.comprovanteUrl)
-                    .map((item, index) => (
+                <>
+                  <Box
+                    sx={{
+                      display: 'flex',
+                      alignItems: { xs: 'stretch', md: 'center' },
+                      justifyContent: 'space-between',
+                      flexDirection: { xs: 'column', md: 'row' },
+                      gap: 1.5,
+                      mb: 2,
+                    }}
+                  >
+                    <Typography component="p" sx={{ m: 0, color: 'var(--surface-muted)', fontSize: '0.88rem' }}>
+                      {formatNumber(filteredComprovantes.length)} de {formatNumber(comprovantes.length)} comprovantes exibidos.
+                    </Typography>
+                    <Box
+                      sx={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        border: '1px solid var(--surface-border)',
+                        borderRadius: 2,
+                        px: 1.5,
+                        minWidth: { xs: '100%', md: 340 },
+                        bgcolor: 'var(--page-bg)',
+                      }}
+                    >
+                      <InputBase
+                        value={receiptFilter}
+                        onChange={(event) => setReceiptFilter(event.target.value)}
+                        placeholder="Filtrar por unidade, fornecedor ou empenho..."
+                        slotProps={{ input: { 'aria-label': 'Filtrar comprovantes de pagamento' } }}
+                        sx={{ py: 1, fontSize: '0.9rem', color: 'var(--surface-fg)' }}
+                        fullWidth
+                      />
+                    </Box>
+                  </Box>
+                  {filteredComprovantes.length === 0 ? (
+                    <EmptyState>Nenhum comprovante encontrado com o filtro informado.</EmptyState>
+                  ) : (
+                    <>
                       <Box
-                        component="li"
-                        key={`${item.empenhoId}-${item.comprovanteUrl}-${index}`}
+                        component="ul"
                         sx={{
-                          border: '1px solid var(--surface-border)',
-                          borderRadius: 2,
-                          p: 2,
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: 0.75,
+                          listStyle: 'none',
+                          p: 0,
+                          m: 0,
+                          display: 'grid',
+                          gap: 1.5,
+                          gridTemplateColumns: { xs: '1fr', lg: 'repeat(2, minmax(0, 1fr))' },
                         }}
                       >
-                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
-                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
-                            <ReceiptLongIcon sx={{ fontSize: 20, color: 'var(--brand-blue, #0b5597)' }} aria-hidden="true" />
-                            <Typography component="h3" sx={{ m: 0, fontSize: '0.95rem', fontWeight: 800 }}>
-                              Empenho nº {item.numeroEmpenho || item.empenhoId}
+                        {comprovantesPagination.pageItems.map((item, index) => (
+                          <Box
+                            component="li"
+                            key={`${item.empenhoId}-${item.comprovanteUrl}-${index}`}
+                            sx={{
+                              border: '1px solid var(--surface-border)',
+                              borderRadius: 2,
+                              p: 2,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 0.75,
+                            }}
+                          >
+                            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
+                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                                <ReceiptLongIcon sx={{ fontSize: 20, color: 'var(--brand-blue, #0b5597)' }} aria-hidden="true" />
+                                <Typography component="h3" sx={{ m: 0, fontSize: '0.95rem', fontWeight: 800 }}>
+                                  Empenho nº {item.numeroEmpenho || item.empenhoId}
+                                </Typography>
+                              </Box>
+                              <Pill tone="info">{formatBRL(item.valorPagamento || item.valorPago)}</Pill>
+                            </Box>
+                            {item.unidadeName && (
+                              <Typography component="p" sx={{ m: 0, color: 'var(--brand-blue, #0b5597)', fontSize: '0.8rem', fontWeight: 700, lineHeight: 1.4 }}>
+                                {item.unidadeName}
+                              </Typography>
+                            )}
+                            <Typography component="p" sx={{ m: 0, fontSize: '0.88rem', lineHeight: 1.5 }}>
+                              {item.fornecedorPagamento || item.favorecido || 'Favorecido não informado'}
                             </Typography>
+                            <Typography component="p" sx={{ m: 0, color: 'var(--surface-muted)', fontSize: '0.82rem', lineHeight: 1.5 }}>
+                              Pago em {item.dataPagamento || 'data não informada'} • Empenhado em {item.dataEmpenho || 'data não informada'}
+                              {item.natureza ? ` • ${item.natureza}` : ''}
+                            </Typography>
+                            <Box sx={{ mt: 0.5 }}>
+                              <ExternalLink href={item.comprovanteUrl}>Abrir comprovante oficial (PDF)</ExternalLink>
+                            </Box>
                           </Box>
-                          <Pill tone="info">{formatBRL(item.valorPagamento || item.valorPago)}</Pill>
-                        </Box>
-                        <Typography component="p" sx={{ m: 0, fontSize: '0.88rem', lineHeight: 1.5 }}>
-                          {item.fornecedorPagamento || item.favorecido || 'Favorecido não informado'}
-                        </Typography>
-                        <Typography component="p" sx={{ m: 0, color: 'var(--surface-muted)', fontSize: '0.82rem', lineHeight: 1.5 }}>
-                          Pago em {item.dataPagamento || 'data não informada'} • Empenhado em {item.dataEmpenho || 'data não informada'}
-                          {item.natureza ? ` • ${item.natureza}` : ''}
-                        </Typography>
-                        <Box sx={{ mt: 0.5 }}>
-                          <ExternalLink href={item.comprovanteUrl}>Abrir comprovante oficial (PDF)</ExternalLink>
-                        </Box>
+                        ))}
                       </Box>
-                    ))}
-                </Box>
+                      <PaginationControls
+                        page={comprovantesPagination.page}
+                        pageCount={comprovantesPagination.pageCount}
+                        total={comprovantesPagination.total}
+                        start={comprovantesPagination.start}
+                        end={comprovantesPagination.end}
+                        onPageChange={comprovantesPagination.setPage}
+                        itemLabel="comprovantes"
+                        ariaLabel="Paginação de comprovantes de pagamento"
+                      />
+                    </>
+                  )}
+                </>
               )}
               <Typography component="p" sx={{ m: 0, mt: 2, color: 'var(--surface-muted)', fontSize: '0.8rem', lineHeight: 1.55 }}>
                 Fonte:{' '}
                 <ExternalLink href={gastosState.data.fonte}>Portal da Transparência — dados abertos</ExternalLink>
-                . Snapshot atualizado em {formatTimestamp(gastosState.data.atualizadoEm)}.
+                . Dados atualizados em {formatTimestamp(gastosState.data.atualizadoEm)}.
               </Typography>
             </Surface>
           </>

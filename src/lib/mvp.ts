@@ -42,12 +42,16 @@ export type Vereador = {
   autorId?: number | null;
   votosTotal: number;
   votosPorTipo: Record<string, number>;
-  votosRecentes: VotoRecente[];
+  votos?: VotoRecente[];
+  votosRecentes?: VotoRecente[];
   presencasTotal: number;
   ausenciasTotal: number;
-  ausenciasRecentes: AusenciaRecente[];
+  ausencias?: AusenciaRecente[];
+  ausenciasRecentes?: AusenciaRecente[];
   projetosTotal: number;
   projetos: ProjetoLei[];
+  leisOrganicasTotal?: number;
+  leisOrganicas?: ProjetoLei[];
 };
 
 export type VereadoresSnapshot = {
@@ -116,6 +120,8 @@ export type UnidadeGasto = {
 };
 
 export type Comprovante = {
+  unidadeId?: string;
+  unidadeName?: string;
   empenhoId: string;
   numeroEmpenho: string;
   favorecido: string;

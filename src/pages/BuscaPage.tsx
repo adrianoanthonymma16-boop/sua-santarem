@@ -1,5 +1,7 @@
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
+import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import {
   EmptyState,
   ErrorState,
@@ -10,13 +12,17 @@ import {
   Pill,
   Surface,
 } from '../components/Page';
+import { PaginationControls } from '../components/PaginationControls';
 import {
   formatBRL,
+  formatCompactBRL,
   formatNumber,
   formatPercent,
   normalizeText,
 } from '../lib/format';
 import { useMvp } from '../lib/mvp';
+import { usePagination } from '../lib/pagination';
+import { buildSearchPath } from '../lib/router';
 
 type SearchResult = {
   key: string;
@@ -35,10 +41,106 @@ const PORTAL_LABELS: Record<string, string> = {
   gastos: 'Gastos',
 };
 
+const PORTAL_KEYS = ['todos', 'prefeitura', 'camara', 'gastos'] as const;
+
 function excerpt(value: string, max = 180): string {
   const clean = value.replace(/\s+/g, ' ').trim();
   return clean.length > max ? `${clean.slice(0, max).trimEnd()}…` : clean;
 }
+
+function ResultGroup({
+  group,
+  items,
+  resetKey,
+}: {
+  group: string;
+  items: SearchResult[];
+  resetKey: string;
+}) {
+  const pagination = usePagination(items, 6, resetKey);
+
+  return (
+    <Surface component="section" aria-label={group}>
+      <Typography component="h2" sx={{ m: 0, mb: 1.5, fontSize: '1.2rem', fontWeight: 800 }}>
+        {group}
+        <Typography component="span" sx={{ ml: 1, color: 'var(--surface-muted)', fontSize: '0.86rem', fontWeight: 600 }}>
+          ({formatNumber(items.length)})
+        </Typography>
+      </Typography>
+      <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gap: 1.5 }}>
+        {pagination.pageItems.map((item) => {
+          const title = (
+            <Typography component="span" sx={{ fontSize: '0.98rem', fontWeight: 800 }}>
+              {item.title}
+            </Typography>
+          );
+          return (
+            <Box
+              component="li"
+              key={item.key}
+              sx={{
+                border: '1px solid var(--surface-border)',
+                borderRadius: 2,
+                p: 1.75,
+              }}
+            >
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 0.5 }}>
+                {item.href ? (
+                  <Box
+                    component="a"
+                    href={item.href}
+                    sx={{ color: 'inherit', textDecoration: 'underline', textUnderlineOffset: '3px' }}
+                  >
+                    {title}
+                  </Box>
+                ) : item.externalUrl ? (
+                  <ExternalLink href={item.externalUrl}>{item.title}</ExternalLink>
+                ) : (
+                  title
+                )}
+                {item.tag && <Pill>{item.tag}</Pill>}
+              </Box>
+              <Typography component="p" sx={{ m: 0, color: 'var(--surface-muted)', fontSize: '0.88rem', lineHeight: 1.55 }}>
+                {item.description}
+              </Typography>
+              <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', mt: 1 }}>
+                {item.href && item.externalUrl && (
+                  <ExternalLink href={item.externalUrl}>Abrir documento oficial</ExternalLink>
+                )}
+                {item.href && (
+                  <Box
+                    component="a"
+                    href={item.href}
+                    sx={{ color: 'var(--brand-blue, #0b5597)', fontWeight: 700, fontSize: '0.88rem' }}
+                  >
+                    Ver detalhes
+                  </Box>
+                )}
+              </Box>
+            </Box>
+          );
+        })}
+      </Box>
+      <PaginationControls
+        page={pagination.page}
+        pageCount={pagination.pageCount}
+        total={pagination.total}
+        start={pagination.start}
+        end={pagination.end}
+        onPageChange={pagination.setPage}
+        itemLabel="resultados"
+        ariaLabel={`Paginação de ${group}`}
+      />
+    </Surface>
+  );
+}
+
+type PortalShortcut = {
+  key: string;
+  title: string;
+  description: string;
+  href: string;
+};
 
 function BuscaPage({ query, portal }: { query: string; portal: string }) {
   const { state: vereadoresState, retry: retryVereadores } = useMvp('vereadores');
@@ -100,7 +202,7 @@ function BuscaPage({ query, portal }: { query: string; portal: string }) {
             tag: 'Câmara',
           });
         }
-        for (const project of vereador.projetos) {
+        for (const project of [...vereador.projetos, ...(vereador.leisOrganicas ?? [])]) {
           if (
             matches(
               project.tipo,
@@ -198,6 +300,7 @@ function BuscaPage({ query, portal }: { query: string; portal: string }) {
             item.favorecido,
             item.fornecedorPagamento,
             item.natureza,
+            item.unidadeName,
             'comprovante',
             'pagamento',
           )
@@ -206,7 +309,7 @@ function BuscaPage({ query, portal }: { query: string; portal: string }) {
             key: `comprovante-${item.empenhoId}-${index}`,
             group: 'Comprovantes de pagamento',
             title: `Comprovante do empenho nº ${item.numeroEmpenho || item.empenhoId}`,
-            description: `${item.fornecedorPagamento || item.favorecido} • ${formatBRL(item.valorPagamento || item.valorPago)}`,
+            description: `${item.unidadeName ? `${item.unidadeName} • ` : ''}${item.fornecedorPagamento || item.favorecido} • ${formatBRL(item.valorPagamento || item.valorPago)}`,
             href: '#/gastos',
             externalUrl: item.comprovanteUrl || undefined,
             tag: 'Gastos',
@@ -270,23 +373,100 @@ function BuscaPage({ query, portal }: { query: string; portal: string }) {
     grouped.set(result.group, list);
   }
 
+  const shortcuts: PortalShortcut[] = [];
+  if (includeCamara && vereadoresState.status === 'success') {
+    const data = vereadoresState.data;
+    const projetos = data.vereadores.reduce((sum, item) => sum + item.projetosTotal, 0);
+    const votos = data.vereadores.reduce((sum, item) => sum + item.votosTotal, 0);
+    shortcuts.push({
+      key: 'camara',
+      title: 'Câmara Municipal e vereadores',
+      description: `${formatNumber(data.total)} vereadores • ${formatNumber(projetos)} projetos de lei • ${formatNumber(votos)} votos registrados.`,
+      href: '#/camara',
+    });
+  }
+  if (includePrefeito && prefeitoState.status === 'success') {
+    const data = prefeitoState.data;
+    shortcuts.push({
+      key: 'prefeito',
+      title: 'Prefeito e autoridades',
+      description: `${formatNumber(data.autoridades.length)} documento(s) de autoridades. Agenda: ${data.agendaDisponivel ? 'disponível' : 'indisponível na API oficial'}.`,
+      href: '#/prefeito',
+    });
+  }
+  if (includeGastos && anuaisState.status === 'success') {
+    const years = [...anuaisState.data.anos].sort((a, b) => a.year - b.year);
+    const latest = years.at(-1);
+    const previous = years.at(-2);
+    shortcuts.push({
+      key: 'gastos-anuais',
+      title: 'Gastos anuais e diferença entre exercícios',
+      description: latest
+        ? `Pago em ${latest.year}: ${formatCompactBRL(latest.paid)}${
+            previous
+              ? ` • variação de ${latest.diffPercent === null ? '—' : formatPercent(latest.diffPercent)} frente a ${previous.year}`
+              : ''
+          }.`
+        : 'Estimativa anual de gastos.',
+      href: '#/gastos',
+    });
+  }
+  if (includeGastos && gastosState.status === 'success') {
+    const data = gastosState.data;
+    shortcuts.push({
+      key: 'gastos-mes',
+      title: `Gastos de ${data.mes}/${data.ano} e comprovantes`,
+      description: `${formatBRL(data.meta.paid)} pagos • ${formatNumber(data.comprovantes.length)} comprovantes em PDF localizados.`,
+      href: '#/gastos',
+    });
+  }
+  if (includeLicitacoes && licitacoesState.status === 'success') {
+    const data = licitacoesState.data;
+    shortcuts.push({
+      key: 'licitacoes',
+      title: 'Licitações e contratos',
+      description: `${formatNumber(data.licitacoes.length)} licitações e ${formatNumber(data.contratos.length)} contratos publicados.`,
+      href: '#/licitacoes',
+    });
+  }
+
   return (
     <PageContainer>
       <PageHeader
         eyebrow="Busca no portal"
         title={query ? `Resultados para “${query}”` : 'Pesquisar nos dados públicos'}
-        description={`Portal selecionado: ${PORTAL_LABELS[activePortal]}. A busca consulta os snapshots oficiais já sincronizados da Câmara e da Prefeitura.`}
+        description={`Portal selecionado: ${PORTAL_LABELS[activePortal]}. A busca consulta os dados oficiais já sincronizados da Câmara e da Prefeitura.`}
       />
 
-      {!normalizedQuery && (
-        <EmptyState>
-          Digite um termo na barra de busca do topo para procurar por
-          vereadores, projetos de lei, gastos, comprovantes, licitações ou
-          contratos.
-        </EmptyState>
-      )}
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 3 }}>
+        {PORTAL_KEYS.map((key) => {
+          const active = key === activePortal;
+          return (
+            <Button
+              key={key}
+              component="a"
+              href={`#${buildSearchPath(query, key)}`}
+              variant={active ? 'contained' : 'outlined'}
+              size="small"
+              aria-current={active ? 'true' : undefined}
+              sx={{
+                textTransform: 'none',
+                fontWeight: 700,
+                ...(active
+                  ? {
+                      bgcolor: 'var(--brand-blue, #0b5597)',
+                      '&:hover': { bgcolor: 'var(--brand-blue-strong, #073c6d)' },
+                    }
+                  : { borderColor: 'var(--surface-border)' }),
+              }}
+            >
+              {PORTAL_LABELS[key]}
+            </Button>
+          );
+        })}
+      </Box>
 
-      {normalizedQuery && loading && <LoadingState label="Consultando snapshots…" />}
+      {normalizedQuery && loading && <LoadingState label="Consultando dados oficiais…" />}
       {normalizedQuery && !loading && failed && (
         <ErrorState message={failed.message} onRetry={retryAll} />
       )}
@@ -306,70 +486,65 @@ function BuscaPage({ query, portal }: { query: string; portal: string }) {
           </Typography>
           <Box sx={{ display: 'grid', gap: 2.5 }}>
             {Array.from(grouped.entries()).map(([group, items]) => (
-              <Surface key={group} component="section" aria-label={group}>
-                <Typography component="h2" sx={{ m: 0, mb: 1.5, fontSize: '1.2rem', fontWeight: 800 }}>
-                  {group}
-                  <Typography component="span" sx={{ ml: 1, color: 'var(--surface-muted)', fontSize: '0.86rem', fontWeight: 600 }}>
-                    ({formatNumber(items.length)})
-                  </Typography>
-                </Typography>
-                <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gap: 1.5 }}>
-                  {items.map((item) => {
-                    const title = (
-                      <Typography component="span" sx={{ fontSize: '0.98rem', fontWeight: 800 }}>
-                        {item.title}
-                      </Typography>
-                    );
-                    return (
-                      <Box
-                        component="li"
-                        key={item.key}
-                        sx={{
-                          border: '1px solid var(--surface-border)',
-                          borderRadius: 2,
-                          p: 1.75,
-                        }}
-                      >
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 0.5 }}>
-                          {item.href ? (
-                            <Box
-                              component="a"
-                              href={item.href}
-                              sx={{ color: 'inherit', textDecoration: 'underline', textUnderlineOffset: '3px' }}
-                            >
-                              {title}
-                            </Box>
-                          ) : item.externalUrl ? (
-                            <ExternalLink href={item.externalUrl}>{item.title}</ExternalLink>
-                          ) : (
-                            title
-                          )}
-                          {item.tag && <Pill>{item.tag}</Pill>}
-                        </Box>
-                        <Typography component="p" sx={{ m: 0, color: 'var(--surface-muted)', fontSize: '0.88rem', lineHeight: 1.55 }}>
-                          {item.description}
-                        </Typography>
-                        <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', mt: 1 }}>
-                          {item.href && item.externalUrl && (
-                            <ExternalLink href={item.externalUrl}>Abrir documento oficial</ExternalLink>
-                          )}
-                          {item.href && (
-                            <Box
-                              component="a"
-                              href={item.href}
-                              sx={{ color: 'var(--brand-blue, #0b5597)', fontWeight: 700, fontSize: '0.88rem' }}
-                            >
-                              Ver detalhes
-                            </Box>
-                          )}
-                        </Box>
-                      </Box>
-                    );
-                  })}
-                </Box>
-              </Surface>
+              <ResultGroup
+                key={group}
+                group={group}
+                items={items}
+                resetKey={`${normalizedQuery}|${activePortal}|${group}`}
+              />
             ))}
           </Box>
+        </>
+      )}
+
+      {!normalizedQuery && (
+        <>
+          {loading && <LoadingState label="Carregando atalhos do portal…" />}
+          {!loading && failed && (
+            <ErrorState message={failed.message} onRetry={retryAll} />
+          )}
+          {!loading && !failed && (
+            <>
+              <Surface component="section" sx={{ mb: 2.5 }}>
+                <Typography component="h2" sx={{ m: 0, mb: 1, fontSize: '1.2rem', fontWeight: 800 }}>
+                  O que você pode consultar
+                </Typography>
+                <Typography component="p" sx={{ m: 0, color: 'var(--surface-muted)', fontSize: '0.9rem', lineHeight: 1.6 }}>
+                  Selecione uma seção ou digite um termo na barra de busca do topo
+                  para procurar por vereadores, projetos de lei, gastos,
+                  comprovantes, licitações ou contratos.
+                </Typography>
+              </Surface>
+              <Box
+                sx={{
+                  display: 'grid',
+                  gap: 2,
+                  gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))' },
+                }}
+              >
+                {shortcuts.map((shortcut) => (
+                  <Surface key={shortcut.key} component="article" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                    <Typography component="h3" sx={{ m: 0, fontSize: '1.05rem', fontWeight: 800 }}>
+                      {shortcut.title}
+                    </Typography>
+                    <Typography component="p" sx={{ m: 0, color: 'var(--surface-muted)', fontSize: '0.9rem', lineHeight: 1.6, flex: 1 }}>
+                      {shortcut.description}
+                    </Typography>
+                    <Box>
+                      <Button
+                        component="a"
+                        href={shortcut.href}
+                        endIcon={<ArrowForwardIcon />}
+                        sx={{ textTransform: 'none', fontWeight: 800 }}
+                      >
+                        Abrir seção
+                      </Button>
+                    </Box>
+                  </Surface>
+                ))}
+              </Box>
+            </>
+          )}
         </>
       )}
     </PageContainer>

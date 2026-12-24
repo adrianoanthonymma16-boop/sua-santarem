@@ -15,7 +15,7 @@ function SobrePage() {
       <PageHeader
         eyebrow="Sobre o projeto"
         title="Sua Santarém — transparência com fontes oficiais"
-        description="Este MVP reúne dados públicos de Santarém obtidos diretamente das APIs da Câmara Municipal e da Prefeitura. Nenhum número, gasto, voto ou documento é inventado ou preenchido manualmente."
+        description="Este portal reúne dados públicos de Santarém obtidos diretamente das APIs da Câmara Municipal e da Prefeitura. Nenhum número, gasto, voto ou documento é inventado ou preenchido manualmente."
       />
 
       <Box
@@ -67,9 +67,9 @@ function SobrePage() {
               chamadas por minuto por provedor, com fila e janela deslizante.
             </li>
             <li>
-              As páginas leem apenas <code>/api/mvp/*</code>. Se um snapshot não
-              existir, o portal informa que os dados ainda não foram
-              sincronizados em vez de exibir valores fictícios.
+              As páginas leem apenas dados do backend do portal. Se uma base
+              ainda não tiver sido sincronizada, o portal informa isso em vez de
+              exibir valores fictícios.
             </li>
           </Box>
         </Surface>
@@ -113,10 +113,30 @@ function SobrePage() {
               <Pill tone="neutral">Comprovantes</Pill>
               <Typography component="p" sx={{ m: 0, flex: '1 1 320px', lineHeight: 1.6 }}>
                 Os comprovantes exibidos são as ordens de pagamento em PDF
-                publicadas pela Prefeitura para a unidade com maior gasto no mês
-                de referência. Nem todo empenho possui ordem de pagamento
-                disponível na API; apenas os documentos existentes são
+                publicadas pela Prefeitura para as unidades com maior volume de
+                pagamento no mês de referência. Nem todo empenho possui ordem de
+                pagamento disponível na API; apenas os documentos existentes são
                 vinculados.
+              </Typography>
+            </Box>
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 1.25,
+                flexWrap: 'wrap',
+                border: '1px solid var(--surface-border)',
+                borderRadius: 2,
+                p: 2,
+              }}
+            >
+              <Pill tone="neutral">Leis Orgânicas</Pill>
+              <Typography component="p" sx={{ m: 0, flex: '1 1 320px', lineHeight: 1.6 }}>
+                A aba de Leis Orgânicas consulta o tipo de matéria
+                &ldquo;Projeto de Emenda à Lei Orgânica&rdquo; (PELO) do SAPL.
+                A API consultada não oferece um tipo autônomo de Lei Orgânica
+                sancionada, por isso o portal exibe apenas os projetos
+                protocolados desse tipo.
               </Typography>
             </Box>
             <Box

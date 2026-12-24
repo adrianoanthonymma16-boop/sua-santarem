@@ -123,7 +123,7 @@ function PrefeitoPage() {
           />
           {autoridades.length === 0 ? (
             <EmptyState>
-              Nenhum documento de autoridades foi localizado no snapshot atual.
+              Nenhum documento de autoridades foi localizado nos dados atuais.
               Consulte a{' '}
               <ExternalLink href="https://transparencia.santarem.pa.gov.br/">
                 fonte oficial

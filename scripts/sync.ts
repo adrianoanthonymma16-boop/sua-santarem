@@ -178,6 +178,10 @@ const BILL_TYPES: Array<{ id: number; label: string }> = [
   { id: 1, label: 'Projeto de Lei Ordinária' },
   { id: 5, label: 'Projeto de Lei Complementar' },
 ];
+const ORGANIC_BILL_TYPE = {
+  id: 13,
+  label: 'Projeto de Emenda à Lei Orgânica',
+};
 
 async function syncVereadores(): Promise<void> {
   const mandates = await saplPage('parlamentares/mandato/', {
@@ -219,23 +223,22 @@ async function syncVereadores(): Promise<void> {
     const mandatoInicio = asString(mandate.data_inicio_mandato);
 
     const [votes, presences, absences] = await Promise.all([
-      saplPage('sessao/votoparlamentar/', {
+      saplAll('sessao/votoparlamentar/', {
         parlamentar: id,
-        page_size: 100,
       }).catch(() => ({ results: [], total: 0 })),
       saplPage('sessao/sessaoplenariapresenca/', {
         parlamentar: id,
         page_size: 10,
       }).catch(() => ({ results: [], total: 0 })),
-      saplPage('sessao/justificativaausencia/', {
+      saplAll('sessao/justificativaausencia/', {
         parlamentar: id,
-        page_size: 100,
       }).catch(() => ({ results: [], total: 0 })),
     ]);
 
+    const billTypes = [...BILL_TYPES, ORGANIC_BILL_TYPE];
     const billPages = authorId
       ? await Promise.all(
-          BILL_TYPES.map((type) =>
+          billTypes.map((type) =>
             saplAll('materia/materialegislativa/', {
               autores: authorId,
               tipo: type.id,
@@ -246,7 +249,7 @@ async function syncVereadores(): Promise<void> {
         )
       : [];
 
-    const bills = billPages
+    const allBills = billPages
       .flatMap(({ type, page }) =>
         page.results.map((bill) => ({
           id: asNumber(bill.id),
@@ -262,11 +265,30 @@ async function syncVereadores(): Promise<void> {
           ? !bill.dataApresentacao || bill.dataApresentacao >= mandatoInicio
           : bill.ano >= 2025,
       );
-    bills.sort((a, b) => b.ano - a.ano || b.numero - a.numero);
+    allBills.sort((a, b) => b.ano - a.ano || b.numero - a.numero);
+    const bills = allBills.filter((bill) => bill.tipo !== ORGANIC_BILL_TYPE.label);
+    const leisOrganicas = allBills.filter((bill) => bill.tipo === ORGANIC_BILL_TYPE.label);
+
+    const mappedVotes = votes.results
+      .map((vote) => ({
+        voto: asString(vote.voto),
+        dataHora: asString(vote.data_hora),
+        descricao: asString(vote.__str__),
+      }))
+      .sort((a, b) => b.dataHora.localeCompare(a.dataHora));
+
+    const mappedAbsences = absences.results
+      .map((absence) => ({
+        data: asString(absence.data),
+        hora: asString(absence.hora),
+        observacao: asString(absence.observacao),
+        anexo: asString(absence.upload_anexo),
+      }))
+      .sort((a, b) => `${b.data}T${b.hora}`.localeCompare(`${a.data}T${a.hora}`));
 
     const voteCounts: Record<string, number> = {};
-    for (const vote of votes.results) {
-      const key = asString(vote.voto) || 'Sem voto';
+    for (const vote of mappedVotes) {
+      const key = vote.voto || 'Sem voto';
       voteCounts[key] = (voteCounts[key] ?? 0) + 1;
     }
 
@@ -283,21 +305,14 @@ async function syncVereadores(): Promise<void> {
       autorId: authorId ?? null,
       votosTotal: votes.total,
       votosPorTipo: voteCounts,
-      votosRecentes: votes.results.slice(0, 8).map((vote) => ({
-        voto: asString(vote.voto),
-        dataHora: asString(vote.data_hora),
-        descricao: asString(vote.__str__),
-      })),
+      votos: mappedVotes,
       presencasTotal: presences.total,
       ausenciasTotal: absences.total,
-      ausenciasRecentes: absences.results.slice(0, 5).map((absence) => ({
-        data: asString(absence.data),
-        hora: asString(absence.hora),
-        observacao: asString(absence.observacao),
-        anexo: asString(absence.upload_anexo),
-      })),
+      ausencias: mappedAbsences,
       projetosTotal: bills.length,
-      projetos: bills.slice(0, 10),
+      projetos: bills,
+      leisOrganicasTotal: leisOrganicas.length,
+      leisOrganicas,
     };
   });
 
@@ -490,14 +505,35 @@ async function syncGastos(): Promise<void> {
 
   let latestUnits: JsonRecord[] = [];
   let latestMeta: JsonRecord = {};
-  let comprovantes: JsonRecord[] = [];
+  const comprovantes: Array<{
+    unidadeId: string;
+    unidadeName: string;
+    empenhoId: string;
+    numeroEmpenho: string;
+    favorecido: string;
+    natureza: string;
+    dataEmpenho: string;
+    valorEmpenhado: number;
+    valorPago: number;
+    dataPagamento: string;
+    valorPagamento: number;
+    fornecedorPagamento: string;
+    comprovanteUrl: string;
+  }> = [];
+  const seenComprovantes = new Set<string>();
+  const now = new Date();
+  const referenceYear = now.getFullYear();
+  const referenceMonthIndex = now.getMonth();
+  const referenceMonth = MONTHS[referenceMonthIndex] ?? 'December';
+  const referenceMonthLabel = MONTH_LABELS[referenceMonthIndex] ?? 'Dezembro';
+  const MAX_COMPROVANTES = 60;
 
   try {
     const monthPayload = asRecord(
-      await fetchJson(`${PREFEITURA}/despesas/${new Date().getFullYear()}/December`),
+      await fetchJson(`${PREFEITURA}/despesas/${referenceYear}/${referenceMonth}`),
     );
     latestMeta = asRecord(monthPayload.meta);
-    latestUnits = asArray(monthPayload.data)
+    const units = asArray(monthPayload.data)
       .map(asRecord)
       .map((unit) => ({
         id: asString(unit.id),
@@ -507,45 +543,100 @@ async function syncGastos(): Promise<void> {
         effort: parseMoney(unit.effort_amount),
         budgetUpdated: parseMoney(unit.budget_updated),
       }))
-      .sort((a, b) => b.paid - a.paid)
-      .slice(0, 15);
+      .sort((a, b) => b.paid - a.paid);
+    latestUnits = units.slice(0, 15);
 
-    const topUnit = latestUnits[0];
-    if (topUnit) {
-      const unitPayload = asRecord(
-        await fetchJson(
-          `${PREFEITURA}/despesas/${new Date().getFullYear()}/December/${String(topUnit.id)}`,
-        ),
-      );
-      const empenhos = asArray(unitPayload.data).map(asRecord).slice(0, 6);
-      comprovantes = await mapLimit(empenhos, 2, async (empenho) => {
-        const link = asString(empenho.link);
-        let payment: JsonRecord | null = null;
-        if (link) {
-          try {
-            const paymentPayload = asRecord(
-              await fetchJson(`${link.replace(/\/+$/, '')}/pagamentos`),
-            );
-            payment = asRecord(asArray(paymentPayload.data)[0]);
-          } catch {
-            payment = null;
-          }
-        }
-        return {
-          empenhoId: asString(empenho.id),
+    const topUnits = units.filter((unit) => unit.paid > 0).slice(0, 5);
+    for (const unit of topUnits) {
+      if (comprovantes.length >= MAX_COMPROVANTES) break;
+      let unitPayload: JsonRecord;
+      try {
+        unitPayload = asRecord(
+          await fetchJson(
+            `${PREFEITURA}/despesas/${referenceYear}/${referenceMonth}/${unit.id}`,
+          ),
+        );
+      } catch (error) {
+        console.warn(
+          `[sync] empenhos da unidade ${unit.id} unavailable:`,
+          error instanceof Error ? error.message : error,
+        );
+        continue;
+      }
+
+      const empenhos = asArray(unitPayload.data)
+        .map(asRecord)
+        .map((empenho) => ({
+          id: asString(empenho.id),
           numeroEmpenho: asString(empenho.numero_empenho),
           favorecido: asString(empenho.favorecido),
           natureza: asString(empenho.natureza),
           dataEmpenho: asString(empenho.data_empenho),
           valorEmpenhado: parseMoney(empenho.valor_empenhado),
           valorPago: parseMoney(empenho.valor_pago),
-          dataPagamento: payment ? asString(payment.data_pagamento) : '',
-          valorPagamento: payment ? parseMoney(payment.valor) : 0,
-          fornecedorPagamento: payment ? asString(payment.fornecedor) : '',
-          comprovanteUrl: payment ? asString(payment.order) : '',
-        };
-      });
-      comprovantes = comprovantes.filter((item) => asString(item.comprovanteUrl));
+          link: asString(empenho.link),
+        }))
+        .filter((empenho) => empenho.link);
+      const paidEmpenhos = empenhos.filter((empenho) => empenho.valorPago > 0);
+      const candidates = (
+        paidEmpenhos.length > 0
+          ? paidEmpenhos
+          : empenhos.filter((empenho) => empenho.valorEmpenhado > 0)
+      )
+        .sort(
+          (a, b) =>
+            b.valorPago - a.valorPago || b.valorEmpenhado - a.valorEmpenhado,
+        )
+        .slice(0, 8);
+
+      const paymentsByEmpenho = await mapLimit(
+        candidates,
+        2,
+        async (empenho) => {
+          try {
+            const paymentPayload = asRecord(
+              await fetchJson(
+                `${empenho.link.replace(/\/+$/, '')}/pagamentos`,
+              ),
+            );
+            return asArray(paymentPayload.data)
+              .map(asRecord)
+              .filter((payment) => asString(payment.order))
+              .map((payment) => ({
+                unidadeId: unit.id,
+                unidadeName: unit.name,
+                empenhoId: empenho.id,
+                numeroEmpenho: empenho.numeroEmpenho,
+                favorecido: empenho.favorecido,
+                natureza: empenho.natureza,
+                dataEmpenho: empenho.dataEmpenho,
+                valorEmpenhado: empenho.valorEmpenhado,
+                valorPago: empenho.valorPago,
+                dataPagamento: asString(payment.data_pagamento),
+                valorPagamento: parseMoney(payment.valor),
+                fornecedorPagamento: asString(payment.fornecedor),
+                comprovanteUrl: asString(payment.order),
+              }));
+          } catch (error) {
+            console.warn(
+              `[sync] pagamentos do empenho ${empenho.id} unavailable:`,
+              error instanceof Error ? error.message : error,
+            );
+            return [];
+          }
+        },
+      );
+
+      for (const item of paymentsByEmpenho.flat()) {
+        if (
+          item.comprovanteUrl &&
+          !seenComprovantes.has(item.comprovanteUrl) &&
+          comprovantes.length < MAX_COMPROVANTES
+        ) {
+          seenComprovantes.add(item.comprovanteUrl);
+          comprovantes.push(item);
+        }
+      }
     }
   } catch (error) {
     console.warn(
@@ -560,8 +651,8 @@ async function syncGastos(): Promise<void> {
     'gastos',
     {
       atualizadoEm: new Date().toISOString(),
-      ano: new Date().getFullYear(),
-      mes: 'Dezembro',
+      ano: referenceYear,
+      mes: referenceMonthLabel,
       meta: {
         paid: parseMoney(latestMeta.paid_amount),
         effort: parseMoney(latestMeta.effort_amount),

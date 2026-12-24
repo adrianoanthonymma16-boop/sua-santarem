@@ -4,6 +4,7 @@ import Button from '@mui/material/Button';
 import InputBase from '@mui/material/InputBase';
 import Typography from '@mui/material/Typography';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import EmailIcon from '@mui/icons-material/Email';
 import EventBusyIcon from '@mui/icons-material/EventBusy';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
@@ -21,19 +22,29 @@ import {
   StatCard,
   Surface,
 } from '../components/Page';
+import { PaginationControls } from '../components/PaginationControls';
 import {
   formatDate,
   formatDateTime,
   formatNumber,
   normalizeText,
 } from '../lib/format';
-import { useMvp, type Vereador } from '../lib/mvp';
+import { usePagination } from '../lib/pagination';
+import {
+  useMvp,
+  type AusenciaRecente,
+  type ProjetoLei,
+  type Vereador,
+  type VotoRecente,
+} from '../lib/mvp';
 
 const CARD_SX = {
   display: 'flex',
   flexDirection: 'column',
-  gap: 1,
+  flex: 1,
+  width: '100%',
   height: '100%',
+  gap: 1,
   textDecoration: 'none',
   color: 'inherit',
   transitionProperty: 'border-color, box-shadow',
@@ -42,6 +53,44 @@ const CARD_SX = {
     boxShadow: '0 12px 28px rgba(3, 24, 38, 0.12)',
   },
 } as const;
+
+const SELECT_SX = {
+  border: '1px solid var(--surface-border)',
+  borderRadius: 2,
+  bgcolor: 'var(--page-bg)',
+  color: 'var(--surface-fg)',
+  font: 'inherit',
+  fontWeight: 600,
+  fontSize: '0.88rem',
+  px: 1.25,
+  py: 0.85,
+  minWidth: 150,
+  cursor: 'pointer',
+  '&:focus-visible': { outline: '2px solid var(--focus-ring)', outlineOffset: 2 },
+  '& option': { color: '#12243a', backgroundColor: '#ffffff' },
+} as const;
+
+const MONTH_NAMES = [
+  'Janeiro',
+  'Fevereiro',
+  'Março',
+  'Abril',
+  'Maio',
+  'Junho',
+  'Julho',
+  'Agosto',
+  'Setembro',
+  'Outubro',
+  'Novembro',
+  'Dezembro',
+];
+
+type DetailTab = 'faltas' | 'votacoes' | 'projetos' | 'leis-organicas';
+
+type DetailItem =
+  | { kind: 'falta'; key: string; data: AusenciaRecente }
+  | { kind: 'voto'; key: string; data: VotoRecente }
+  | { kind: 'projeto'; key: string; data: ProjetoLei };
 
 function voteTone(vote: string): 'positive' | 'negative' | 'neutral' | 'info' {
   const normalized = normalizeText(vote);
@@ -55,11 +104,196 @@ function countLabel(value: number, singular: string, plural: string): string {
   return `${formatNumber(value)} ${value === 1 ? singular : plural}`;
 }
 
+function dateParts(value: string | null | undefined): {
+  year: number | null;
+  month: number | null;
+} {
+  const match = /^(\d{4})-(\d{2})/.exec((value ?? '').trim());
+  if (!match) return { year: null, month: null };
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  return {
+    year: Number.isFinite(year) ? year : null,
+    month: month >= 1 && month <= 12 ? month : null,
+  };
+}
+
+function FilterSelect({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: Array<{ value: string; label: string }>;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Box component="label" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+      <Typography
+        component="span"
+        sx={{ color: 'var(--surface-muted)', fontSize: '0.74rem', fontWeight: 700 }}
+      >
+        {label}
+      </Typography>
+      <Box
+        component="select"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        sx={SELECT_SX}
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </Box>
+    </Box>
+  );
+}
+
 function VereadorDetail({ vereador }: { vereador: Vereador }) {
-  const [tab, setTab] = useState<'faltas' | 'votacoes' | 'projetos'>('faltas');
+  const [tab, setTab] = useState<DetailTab>('faltas');
+  const [yearFilter, setYearFilter] = useState('todos');
+  const [monthFilter, setMonthFilter] = useState('todos');
+
+  const ausencias = useMemo(
+    () => vereador.ausencias ?? vereador.ausenciasRecentes ?? [],
+    [vereador],
+  );
+  const votos = useMemo(
+    () => vereador.votos ?? vereador.votosRecentes ?? [],
+    [vereador],
+  );
+  const projetos = useMemo(() => vereador.projetos ?? [], [vereador]);
+  const leisOrganicas = useMemo(
+    () => vereador.leisOrganicas ?? [],
+    [vereador],
+  );
+
   const voteEntries = Object.entries(vereador.votosPorTipo ?? {}).sort(
     (a, b) => b[1] - a[1],
   );
+
+  const { yearOptions, monthOptions } = useMemo(() => {
+    const years = new Set<number>();
+    const months = new Set<number>();
+    if (tab === 'faltas') {
+      for (const absence of ausencias) {
+        const part = dateParts(absence.data);
+        if (part.year) years.add(part.year);
+        if (part.month) months.add(part.month);
+      }
+    } else if (tab === 'votacoes') {
+      for (const vote of votos) {
+        const part = dateParts(vote.dataHora);
+        if (part.year) years.add(part.year);
+        if (part.month) months.add(part.month);
+      }
+    } else {
+      const source = tab === 'projetos' ? projetos : leisOrganicas;
+      for (const project of source) {
+        const part = dateParts(project.dataApresentacao);
+        const year = part.year ?? (project.ano || null);
+        if (year) years.add(year);
+        if (part.month) months.add(part.month);
+      }
+    }
+    return {
+      yearOptions: [...years].sort((a, b) => b - a),
+      monthOptions: [...months].sort((a, b) => a - b),
+    };
+  }, [tab, ausencias, votos, projetos, leisOrganicas]);
+
+  const effectiveYear =
+    yearFilter !== 'todos' && yearOptions.includes(Number(yearFilter))
+      ? Number(yearFilter)
+      : null;
+  const effectiveMonth =
+    monthFilter !== 'todos' && monthOptions.includes(Number(monthFilter))
+      ? Number(monthFilter)
+      : null;
+
+  const matchesPeriod = (value: string, fallbackYear?: number): boolean => {
+    const part = dateParts(value);
+    const year = part.year ?? fallbackYear ?? null;
+    if (effectiveYear !== null && year !== effectiveYear) return false;
+    if (effectiveMonth !== null && part.month !== effectiveMonth) return false;
+    return true;
+  };
+
+  let items: DetailItem[];
+  if (tab === 'faltas') {
+    items = ausencias
+      .filter((absence) => matchesPeriod(absence.data))
+      .map((absence, index) => ({
+        kind: 'falta' as const,
+        key: `falta-${absence.data}-${absence.hora}-${index}`,
+        data: absence,
+      }));
+  } else if (tab === 'votacoes') {
+    items = votos
+      .filter((vote) => matchesPeriod(vote.dataHora))
+      .map((vote, index) => ({
+        kind: 'voto' as const,
+        key: `voto-${vote.dataHora}-${index}`,
+        data: vote,
+      }));
+  } else if (tab === 'projetos') {
+    items = projetos
+      .filter((project) => matchesPeriod(project.dataApresentacao, project.ano))
+      .map((project) => ({
+        kind: 'projeto' as const,
+        key: `projeto-${project.id}`,
+        data: project,
+      }));
+  } else {
+    items = leisOrganicas
+      .filter((project) => matchesPeriod(project.dataApresentacao, project.ano))
+      .map((project) => ({
+        kind: 'projeto' as const,
+        key: `pelo-${project.id}`,
+        data: project,
+      }));
+  }
+
+  const pagination = usePagination(
+    items,
+    8,
+    `${tab}|${yearFilter}|${monthFilter}`,
+  );
+
+  const tabTotals: Record<DetailTab, number> = {
+    faltas: vereador.ausenciasTotal,
+    votacoes: vereador.votosTotal,
+    projetos: vereador.projetosTotal,
+    'leis-organicas': vereador.leisOrganicasTotal ?? leisOrganicas.length,
+  };
+
+  const filterActive = yearFilter !== 'todos' || monthFilter !== 'todos';
+  const clearFilters = () => {
+    setYearFilter('todos');
+    setMonthFilter('todos');
+  };
+
+  const emptyMessage =
+    tab === 'faltas'
+      ? 'Nenhuma justificativa de ausência registrada para este vereador.'
+      : tab === 'votacoes'
+        ? 'Nenhuma votação nominal registrada para este vereador.'
+        : tab === 'projetos'
+          ? 'Nenhum projeto de lei de autoria deste vereador foi encontrado no mandato atual.'
+          : 'Nenhum Projeto de Emenda à Lei Orgânica (PELO) de autoria deste vereador foi encontrado no mandato atual.';
+
+  const tabSubtitle: Record<DetailTab, string> = {
+    faltas: 'Justificativas de ausência protocoladas, ordenadas por data.',
+    votacoes: 'Votos nominais registrados no SAPL, mais recentes primeiro.',
+    projetos:
+      'Projetos de Lei Ordinária e Complementar de autoria do vereador no mandato atual.',
+    'leis-organicas':
+      'Projetos de Emenda à Lei Orgânica (PELO). O SAPL não possui um tipo separado de Lei Orgânica sancionada na lista consultada.',
+  };
 
   return (
     <>
@@ -119,7 +353,7 @@ function VereadorDetail({ vereador }: { vereador: Vereador }) {
         <StatCard
           label="Projetos de lei"
           value={formatNumber(vereador.projetosTotal)}
-          helper="Projetos apresentados no mandato atual"
+          helper="Leis ordinárias e complementares no mandato"
         />
       </Box>
 
@@ -139,16 +373,24 @@ function VereadorDetail({ vereador }: { vereador: Vereador }) {
           >
             {(
               [
-                ['faltas', `Faltas (${vereador.ausenciasTotal})`],
-                ['votacoes', `Votações (${vereador.votosTotal})`],
-                ['projetos', `Projetos (${vereador.projetosTotal})`],
+                ['faltas', `Faltas (${formatNumber(tabTotals.faltas)})`],
+                ['votacoes', `Votações (${formatNumber(tabTotals.votacoes)})`],
+                ['projetos', `Projetos (${formatNumber(tabTotals.projetos)})`],
+                [
+                  'leis-organicas',
+                  `Leis Orgânicas (${formatNumber(tabTotals['leis-organicas'])})`,
+                ],
               ] as const
             ).map(([key, label]) => (
               <Button
                 key={key}
                 role="tab"
                 aria-selected={tab === key}
-                onClick={() => setTab(key)}
+                onClick={() => {
+                  setTab(key);
+                  setYearFilter('todos');
+                  setMonthFilter('todos');
+                }}
                 variant={tab === key ? 'contained' : 'outlined'}
                 sx={{
                   textTransform: 'none',
@@ -166,173 +408,266 @@ function VereadorDetail({ vereador }: { vereador: Vereador }) {
             ))}
           </Box>
 
-          {tab === 'faltas' && (
-            <Box role="tabpanel" aria-label="Faltas e justificativas">
-              <SectionHeading
-                title="Faltas e justificativas de ausência"
-                subtitle={
-                  vereador.ausenciasTotal > vereador.ausenciasRecentes.length
-                    ? `Exibindo as ${vereador.ausenciasRecentes.length} mais recentes de ${vereador.ausenciasTotal} registros.`
-                    : 'Registros disponíveis na API do SAPL.'
-                }
+          <Box role="tabpanel" aria-label="Registros do vereador">
+            <SectionHeading
+              title={
+                tab === 'faltas'
+                  ? 'Faltas e justificativas de ausência'
+                  : tab === 'votacoes'
+                    ? 'Votos registrados'
+                    : tab === 'projetos'
+                      ? 'Projetos de lei apresentados'
+                      : 'Leis Orgânicas — Projetos de Emenda (PELO)'
+              }
+              subtitle={tabSubtitle[tab]}
+            />
+
+            <Box
+              sx={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'flex-end',
+                gap: 1.5,
+                mb: 2.5,
+                p: 1.75,
+                border: '1px solid var(--surface-border)',
+                borderRadius: 2,
+                bgcolor: 'var(--page-bg)',
+              }}
+            >
+              <FilterSelect
+                label="Ano"
+                value={effectiveYear === null ? 'todos' : String(effectiveYear)}
+                onChange={setYearFilter}
+                options={[
+                  { value: 'todos', label: 'Todos os anos' },
+                  ...yearOptions.map((year) => ({
+                    value: String(year),
+                    label: String(year),
+                  })),
+                ]}
               />
-              {vereador.ausenciasRecentes.length === 0 ? (
-                <EmptyState>Nenhuma justificativa de ausência registrada para este vereador.</EmptyState>
-              ) : (
-                <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gap: 1.5 }}>
-                  {vereador.ausenciasRecentes.map((absence, index) => (
-                    <Box
-                      component="li"
-                      key={`${absence.data}-${absence.hora}-${index}`}
-                      sx={{
-                        border: '1px solid var(--surface-border)',
-                        borderRadius: 2,
-                        p: 1.75,
-                      }}
-                    >
+              {monthOptions.length > 0 && (
+                <FilterSelect
+                  label="Mês"
+                  value={effectiveMonth === null ? 'todos' : String(effectiveMonth)}
+                  onChange={setMonthFilter}
+                  options={[
+                    { value: 'todos', label: 'Todos os meses' },
+                    ...monthOptions.map((month) => ({
+                      value: String(month),
+                      label: MONTH_NAMES[month - 1] ?? String(month),
+                    })),
+                  ]}
+                />
+              )}
+              {filterActive && (
+                <Button
+                  onClick={clearFilters}
+                  size="small"
+                  sx={{ textTransform: 'none', fontWeight: 700, mb: 0.25 }}
+                >
+                  Limpar filtros
+                </Button>
+              )}
+              <Typography
+                component="p"
+                sx={{
+                  m: 0,
+                  ml: { md: 'auto' },
+                  color: 'var(--surface-muted)',
+                  fontSize: '0.82rem',
+                }}
+              >
+                {formatNumber(items.length)} registro(s) no período selecionado
+              </Typography>
+            </Box>
+
+            {tab === 'votacoes' && voteEntries.length > 0 && !filterActive && (
+              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
+                {voteEntries.map(([vote, total]) => (
+                  <Pill key={vote} tone={voteTone(vote)}>
+                    {vote}: {formatNumber(total)}
+                  </Pill>
+                ))}
+              </Box>
+            )}
+
+            {items.length === 0 ? (
+              <EmptyState>
+                {filterActive
+                  ? 'Nenhum registro encontrado para o ano ou mês selecionado.'
+                  : emptyMessage}
+              </EmptyState>
+            ) : (
+              <>
+                <Box
+                  component="ul"
+                  sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gap: 1.5 }}
+                >
+                  {pagination.pageItems.map((item) => {
+                    if (item.kind === 'falta') {
+                      const absence = item.data;
+                      return (
+                        <Box
+                          component="li"
+                          key={item.key}
+                          sx={{
+                            border: '1px solid var(--surface-border)',
+                            borderRadius: 2,
+                            p: 1.75,
+                          }}
+                        >
+                          <Box
+                            sx={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: 1,
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            <Typography component="p" sx={{ m: 0, fontWeight: 800 }}>
+                              {formatDate(absence.data)}
+                              {absence.hora ? ` • ${absence.hora}` : ''}
+                            </Typography>
+                            {absence.anexo ? (
+                              <ExternalLink href={absence.anexo}>
+                                Abrir justificativa (PDF)
+                              </ExternalLink>
+                            ) : (
+                              <Pill>Sem anexo disponível</Pill>
+                            )}
+                          </Box>
+                          {absence.observacao && (
+                            <Typography
+                              component="p"
+                              sx={{
+                                m: 0,
+                                mt: 1,
+                                color: 'var(--surface-muted)',
+                                fontSize: '0.9rem',
+                                lineHeight: 1.55,
+                              }}
+                            >
+                              {absence.observacao}
+                            </Typography>
+                          )}
+                        </Box>
+                      );
+                    }
+
+                    if (item.kind === 'voto') {
+                      const vote = item.data;
+                      return (
+                        <Box
+                          component="li"
+                          key={item.key}
+                          sx={{
+                            border: '1px solid var(--surface-border)',
+                            borderRadius: 2,
+                            p: 1.75,
+                          }}
+                        >
+                          <Box
+                            sx={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 1,
+                              flexWrap: 'wrap',
+                              mb: 0.75,
+                            }}
+                          >
+                            <Pill tone={voteTone(vote.voto)}>{vote.voto || 'Sem voto'}</Pill>
+                            <Typography
+                              component="span"
+                              sx={{ color: 'var(--surface-muted)', fontSize: '0.82rem' }}
+                            >
+                              {formatDateTime(vote.dataHora)}
+                            </Typography>
+                          </Box>
+                          <Typography
+                            component="p"
+                            sx={{ m: 0, fontSize: '0.9rem', lineHeight: 1.55 }}
+                          >
+                            {vote.descricao}
+                          </Typography>
+                        </Box>
+                      );
+                    }
+
+                    const project = item.data;
+                    return (
                       <Box
+                        component="li"
+                        key={item.key}
                         sx={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          gap: 1,
-                          flexWrap: 'wrap',
+                          border: '1px solid var(--surface-border)',
+                          borderRadius: 2,
+                          p: 1.75,
                         }}
                       >
-                        <Typography component="p" sx={{ m: 0, fontWeight: 800 }}>
-                          {formatDate(absence.data)}
-                          {absence.hora ? ` • ${absence.hora}` : ''}
-                        </Typography>
-                        {absence.anexo ? (
-                          <ExternalLink href={absence.anexo}>Abrir justificativa (PDF)</ExternalLink>
-                        ) : (
-                          <Pill>Sem anexo disponível</Pill>
-                        )}
-                      </Box>
-                      {absence.observacao && (
+                        <Box
+                          sx={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: 1,
+                            flexWrap: 'wrap',
+                            mb: 0.75,
+                          }}
+                        >
+                          <Typography component="p" sx={{ m: 0, fontWeight: 800 }}>
+                            {project.tipo} nº {project.numero}/{project.ano}
+                          </Typography>
+                          <Pill tone="info">{formatDate(project.dataApresentacao)}</Pill>
+                        </Box>
                         <Typography
                           component="p"
-                          sx={{ m: 0, mt: 1, color: 'var(--surface-muted)', fontSize: '0.9rem', lineHeight: 1.55 }}
+                          sx={{
+                            m: 0,
+                            fontSize: '0.9rem',
+                            lineHeight: 1.6,
+                            whiteSpace: 'pre-line',
+                          }}
                         >
-                          {absence.observacao}
-                        </Typography>
-                      )}
-                    </Box>
-                  ))}
-                </Box>
-              )}
-            </Box>
-          )}
-
-          {tab === 'votacoes' && (
-            <Box role="tabpanel" aria-label="Votações">
-              <SectionHeading
-                title="Votos registrados"
-                subtitle={
-                  vereador.votosTotal > vereador.votosRecentes.length
-                    ? `Exibindo os ${vereador.votosRecentes.length} votos mais recentes de ${vereador.votosTotal}.`
-                    : 'Votos nominais registrados no SAPL.'
-                }
-              />
-              {voteEntries.length > 0 && (
-                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 2 }}>
-                  {voteEntries.map(([vote, total]) => (
-                    <Pill key={vote} tone={voteTone(vote)}>
-                      {vote}: {formatNumber(total)}
-                    </Pill>
-                  ))}
-                </Box>
-              )}
-              {vereador.votosRecentes.length === 0 ? (
-                <EmptyState>Nenhuma votação nominal registrada para este vereador.</EmptyState>
-              ) : (
-                <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gap: 1.5 }}>
-                  {vereador.votosRecentes.map((vote, index) => (
-                    <Box
-                      component="li"
-                      key={`${vote.dataHora}-${index}`}
-                      sx={{
-                        border: '1px solid var(--surface-border)',
-                        borderRadius: 2,
-                        p: 1.75,
-                      }}
-                    >
-                      <Box
-                        sx={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 1,
-                          flexWrap: 'wrap',
-                          mb: 0.75,
-                        }}
-                      >
-                        <Pill tone={voteTone(vote.voto)}>{vote.voto || 'Sem voto'}</Pill>
-                        <Typography component="span" sx={{ color: 'var(--surface-muted)', fontSize: '0.82rem' }}>
-                          {formatDateTime(vote.dataHora)}
+                          {project.ementa || 'Ementa não informada pela Câmara.'}
                         </Typography>
                       </Box>
-                      <Typography component="p" sx={{ m: 0, fontSize: '0.9rem', lineHeight: 1.55 }}>
-                        {vote.descricao}
-                      </Typography>
-                    </Box>
-                  ))}
+                    );
+                  })}
                 </Box>
-              )}
-            </Box>
-          )}
+                <PaginationControls
+                  page={pagination.page}
+                  pageCount={pagination.pageCount}
+                  total={pagination.total}
+                  start={pagination.start}
+                  end={pagination.end}
+                  onPageChange={pagination.setPage}
+                  itemLabel="registros"
+                  ariaLabel="Paginação de registros do vereador"
+                />
+              </>
+            )}
 
-          {tab === 'projetos' && (
-            <Box role="tabpanel" aria-label="Projetos de lei">
-              <SectionHeading
-                title="Projetos de lei apresentados"
-                subtitle={
-                  vereador.projetosTotal > vereador.projetos.length
-                    ? `Exibindo os ${vereador.projetos.length} projetos mais recentes de ${vereador.projetosTotal}.`
-                    : 'Projetos de lei ordinária e complementar de autoria do vereador no mandato atual.'
-                }
-              />
-              {vereador.projetos.length === 0 ? (
-                <EmptyState>Nenhum projeto de lei de autoria deste vereador foi encontrado no mandato atual.</EmptyState>
-              ) : (
-                <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0, display: 'grid', gap: 1.5 }}>
-                  {vereador.projetos.map((project) => (
-                    <Box
-                      component="li"
-                      key={project.id}
-                      sx={{
-                        border: '1px solid var(--surface-border)',
-                        borderRadius: 2,
-                        p: 1.75,
-                      }}
-                    >
-                      <Box
-                        sx={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          gap: 1,
-                          flexWrap: 'wrap',
-                          mb: 0.75,
-                        }}
-                      >
-                        <Typography component="p" sx={{ m: 0, fontWeight: 800 }}>
-                          {project.tipo} nº {project.numero}/{project.ano}
-                        </Typography>
-                        <Pill tone="info">{formatDate(project.dataApresentacao)}</Pill>
-                      </Box>
-                      <Typography
-                        component="p"
-                        sx={{ m: 0, fontSize: '0.9rem', lineHeight: 1.6, whiteSpace: 'pre-line' }}
-                      >
-                        {project.ementa || 'Ementa não informada pela Câmara.'}
-                      </Typography>
-                    </Box>
-                  ))}
-                </Box>
-              )}
-            </Box>
-          )}
+            {tab === 'leis-organicas' && (
+              <Typography
+                component="p"
+                sx={{
+                  m: 0,
+                  mt: 2,
+                  color: 'var(--surface-muted)',
+                  fontSize: '0.8rem',
+                  lineHeight: 1.55,
+                }}
+              >
+                A consulta usa o tipo de matéria &ldquo;Projeto de Emenda à Lei
+                Orgânica&rdquo; (PELO) registrado na API do SAPL, que não
+                disponibiliza um tipo autônomo de Lei Orgânica sancionada.
+              </Typography>
+            )}
+          </Box>
         </Surface>
 
         <Surface component="aside" aria-label="Dados de contato e mandato">
@@ -413,6 +748,8 @@ function CamaraPage({ id }: { id?: string }) {
     );
   }, [filter, vereadores]);
 
+  const pagination = usePagination(filtered, 12, normalizeText(filter));
+
   if (state.status === 'loading') {
     return (
       <PageContainer>
@@ -443,8 +780,8 @@ function CamaraPage({ id }: { id?: string }) {
         <PageContainer>
           <PageHeader eyebrow="Câmara Municipal" title="Vereador não encontrado" />
           <EmptyState>
-            Não encontramos um vereador com o identificador informado no snapshot
-            atual da Câmara.{' '}
+            Não encontramos um vereador com o identificador informado nos dados
+            atuais da Câmara.{' '}
             <Box component="a" href="#/camara" sx={{ fontWeight: 700 }}>
               Voltar para a lista
             </Box>
@@ -469,7 +806,7 @@ function CamaraPage({ id }: { id?: string }) {
       <PageHeader
         eyebrow="Câmara Municipal"
         title="Vereadores de Santarém"
-        description={`Legislatura ${state.data.legislatura}. Presenças, faltas com justificativas, votações nominais e projetos de lei apresentados, conforme os registros públicos do SAPL.`}
+        description={`Legislatura ${state.data.legislatura}. Presenças, faltas com justificativas, votações nominais, projetos de lei e leis orgânicas, conforme os registros públicos do SAPL.`}
         updatedAt={state.data.atualizadoEm}
       />
 
@@ -503,7 +840,9 @@ function CamaraPage({ id }: { id?: string }) {
               Quem são os vereadores
             </Typography>
             <Typography component="p" sx={{ m: 0, mt: 0.5, color: 'var(--surface-muted)', fontSize: '0.88rem' }}>
-              {formatNumber(filtered.length)} de {formatNumber(vereadores.length)} vereadores exibidos. Clique para ver faltas, votações e projetos.
+              {formatNumber(filtered.length)} de {formatNumber(vereadores.length)} vereadores
+              encontrados. Abra o perfil para ver faltas, votações, projetos e leis
+              orgânicas com filtro por ano e mês.
             </Typography>
           </Box>
           <Box
@@ -531,75 +870,87 @@ function CamaraPage({ id }: { id?: string }) {
         {filtered.length === 0 ? (
           <EmptyState>Nenhum vereador encontrado com o filtro informado.</EmptyState>
         ) : (
-          <Box
-            component="ul"
-            sx={{
-              listStyle: 'none',
-              p: 0,
-              m: 0,
-              display: 'grid',
-              gap: 2,
-              gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' },
-            }}
-          >
-            {filtered.map((vereador) => (
-              <Box component="li" key={vereador.id} sx={{ display: 'flex' }}>
-                <Surface component="article" sx={CARD_SX}>
-                  <Box
-                    component="a"
-                    href={`#/camara/${vereador.id}`}
-                    sx={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 1.25,
-                      color: 'inherit',
-                      textDecoration: 'none',
-                      borderRadius: 1,
-                      '&:focus-visible': { outline: '2px solid var(--focus-ring)', outlineOffset: 2 },
-                    }}
-                  >
-                    <Box>
-                      <Typography component="h3" sx={{ m: 0, fontSize: '1.08rem', fontWeight: 800 }}>
-                        {vereador.nome}
-                      </Typography>
-                      {vereador.nomeCompleto && vereador.nomeCompleto !== vereador.nome && (
-                        <Typography component="p" sx={{ m: 0, mt: 0.25, color: 'var(--surface-muted)', fontSize: '0.84rem' }}>
-                          {vereador.nomeCompleto}
-                        </Typography>
-                      )}
-                    </Box>
+          <>
+            <Box
+              component="ul"
+              sx={{
+                listStyle: 'none',
+                p: 0,
+                m: 0,
+                display: 'grid',
+                gap: 2,
+                gridTemplateColumns: {
+                  xs: '1fr',
+                  sm: 'repeat(2, minmax(0, 1fr))',
+                  lg: 'repeat(3, minmax(0, 1fr))',
+                  xl: 'repeat(4, minmax(0, 1fr))',
+                },
+                alignItems: 'stretch',
+              }}
+            >
+              {pagination.pageItems.map((vereador) => (
+                <Box
+                  component="li"
+                  key={vereador.id}
+                  sx={{ display: 'flex', minWidth: 0, height: '100%' }}
+                >
+                  <Surface component="article" sx={CARD_SX}>
                     <Box
-                      component="dl"
+                      component="a"
+                      href={`#/camara/${vereador.id}`}
                       sx={{
-                        m: 0,
-                        display: 'grid',
-                        gap: 1,
-                        gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-                        borderTop: '1px solid var(--surface-border)',
-                        pt: 1.25,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        flex: 1,
+                        gap: 1.25,
+                        color: 'inherit',
+                        textDecoration: 'none',
+                        borderRadius: 1,
+                        '&:focus-visible': { outline: '2px solid var(--focus-ring)', outlineOffset: 2 },
+                        '&:hover .vereador-card-cta': { textDecoration: 'underline' },
                       }}
                     >
-                      {[
-                        { Icon: FactCheckIcon, label: 'Presenças', value: vereador.presencasTotal },
-                        { Icon: EventBusyIcon, label: 'Faltas', value: vereador.ausenciasTotal },
-                        { Icon: HowToVoteIcon, label: 'Votos', value: vereador.votosTotal },
-                        { Icon: DescriptionIcon, label: 'Projetos', value: vereador.projetosTotal },
-                      ].map(({ Icon, label, value }) => (
-                        <Box key={label}>
-                          <Typography
-                            component="dt"
-                            sx={{ m: 0, display: 'flex', alignItems: 'center', gap: 0.5, color: 'var(--surface-muted)', fontSize: '0.72rem', fontWeight: 700 }}
-                          >
-                            <Icon sx={{ fontSize: 15 }} aria-hidden="true" />
-                            {label}
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography component="h3" sx={{ m: 0, fontSize: '1.08rem', fontWeight: 800 }}>
+                          {vereador.nome}
+                        </Typography>
+                        {vereador.nomeCompleto && vereador.nomeCompleto !== vereador.nome && (
+                          <Typography component="p" sx={{ m: 0, mt: 0.25, color: 'var(--surface-muted)', fontSize: '0.84rem' }}>
+                            {vereador.nomeCompleto}
                           </Typography>
-                          <Typography component="dd" sx={{ m: 0, mt: 0.25, fontSize: '1.05rem', fontWeight: 800 }}>
-                            {formatNumber(value)}
-                          </Typography>
-                        </Box>
-                      ))}
-                    </Box>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                        )}
+                      </Box>
+                      <Box
+                        component="dl"
+                        sx={{
+                          m: 0,
+                          display: 'grid',
+                          gap: 1,
+                          gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+                          borderTop: '1px solid var(--surface-border)',
+                          pt: 1.25,
+                        }}
+                      >
+                        {[
+                          { Icon: FactCheckIcon, label: 'Presenças', value: vereador.presencasTotal },
+                          { Icon: EventBusyIcon, label: 'Faltas', value: vereador.ausenciasTotal },
+                          { Icon: HowToVoteIcon, label: 'Votos', value: vereador.votosTotal },
+                          { Icon: DescriptionIcon, label: 'Projetos', value: vereador.projetosTotal },
+                        ].map(({ Icon, label, value }) => (
+                          <Box key={label} sx={{ minWidth: 0 }}>
+                            <Typography
+                              component="dt"
+                              sx={{ m: 0, display: 'flex', alignItems: 'center', gap: 0.5, color: 'var(--surface-muted)', fontSize: '0.72rem', fontWeight: 700 }}
+                            >
+                              <Icon sx={{ fontSize: 15 }} aria-hidden="true" />
+                              {label}
+                            </Typography>
+                            <Typography component="dd" sx={{ m: 0, mt: 0.25, fontSize: '1.05rem', fontWeight: 800 }}>
+                              {formatNumber(value)}
+                            </Typography>
+                          </Box>
+                        ))}
+                      </Box>
                       {vereador.email && (
                         <Typography
                           component="span"
@@ -609,12 +960,39 @@ function CamaraPage({ id }: { id?: string }) {
                           {vereador.email}
                         </Typography>
                       )}
+                      <Box
+                        sx={{
+                          mt: 'auto',
+                          pt: 1,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 0.75,
+                          color: 'var(--brand-blue, #0b5597)',
+                          fontWeight: 800,
+                          fontSize: '0.86rem',
+                        }}
+                      >
+                        <Box component="span" className="vereador-card-cta">
+                          Ver perfil completo
+                        </Box>
+                        <ArrowForwardIcon sx={{ fontSize: 17 }} aria-hidden="true" />
+                      </Box>
                     </Box>
-                  </Box>
-                </Surface>
-              </Box>
-            ))}
-          </Box>
+                  </Surface>
+                </Box>
+              ))}
+            </Box>
+            <PaginationControls
+              page={pagination.page}
+              pageCount={pagination.pageCount}
+              total={pagination.total}
+              start={pagination.start}
+              end={pagination.end}
+              onPageChange={pagination.setPage}
+              itemLabel="vereadores"
+              ariaLabel="Paginação de vereadores"
+            />
+          </>
         )}
       </Surface>
     </PageContainer>

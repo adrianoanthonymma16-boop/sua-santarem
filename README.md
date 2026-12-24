@@ -2,13 +2,14 @@
 
 Portal público de transparência de Santarém (PA) que reúne dados oficiais da Câmara Municipal (SAPL) e da Prefeitura (Portal da Transparência). O frontend exibe apenas dados reais obtidos das APIs públicas — nenhum valor é mockado ou preenchido manualmente.
 
-## O que o MVP oferece
+## O que o portal oferece
 
-- **Câmara / Vereadores**: lista da legislatura atual, presenças, faltas com justificativas, votações nominais e projetos de lei de autoria de cada vereador.
+- **Câmara / Vereadores**: grade paginada da legislatura atual; no perfil de cada vereador, abas de faltas com justificativas, votações nominais, projetos de lei e leis orgânicas, com filtro por ano e mês (mês exibido apenas quando o registro tem data completa) e paginação em todas as listas.
 - **Prefeito e autoridades**: documentos oficiais da estrutura organizacional e status real da agenda do prefeito na API da Prefeitura.
-- **Gastos**: estimativa anual (pago, empenhado, liquidado e dotação), diferença entre exercícios, comparação mês a mês, maiores unidades orçamentárias e comprovantes de pagamento em PDF.
-- **Licitações e contratos**: processos licitatórios, anexos, contratos, valores, favorecidos e links para os PDFs oficiais.
-- **Busca**: pesquisa nos snapshots oficiais carregados de vereadores, projetos, gastos, comprovantes, licitações e contratos.
+- **Gastos**: estimativa anual (pago, empenhado, liquidado e dotação), diferença entre exercícios, comparação mês a mês, unidades orçamentárias paginadas e comprovantes de pagamento em PDF com busca e paginação.
+- **Licitações e contratos**: processos licitatórios, anexos, contratos, valores, favorecidos e links para os PDFs oficiais, com busca e paginação.
+- **Busca**: pesquisa nos dados oficiais carregados de vereadores, projetos, gastos, comprovantes, licitações e contratos, com filtro por portal e resultados paginados por grupo.
+- **Acessibilidade**: diálogo com modo escuro, alto contraste, ajuste de tamanho de fonte e restauração de padrões, persistido em `localStorage` (`sua-santarem:preferencias`). O Mapa do Site abre um diálogo com todas as seções do portal.
 
 ## Arquitetura
 
@@ -64,9 +65,9 @@ npm run sync         # sincronização manual (respeita os limites por minuto)
 ## Endpoints
 
 - `GET /api/health` — verifica conexão com o PostgreSQL.
-- `GET /api/mvp/vereadores` — legislatura, total e dados por vereador.
+- `GET /api/mvp/vereadores` — legislatura, total e dados por vereador, incluindo listas completas de faltas, votações, projetos e PELO (`leisOrganicas`).
 - `GET /api/mvp/prefeito` — autoridades e status da agenda.
-- `GET /api/mvp/gastos` — resumo do mês, unidades e comprovantes.
+- `GET /api/mvp/gastos` — resumo do mês, unidades (15) e comprovantes com unidade de origem (`unidadeId`, `unidadeName`).
 - `GET /api/mvp/gastos-anuais` — totais anuais, diferenças e meses.
 - `GET /api/mvp/licitacoes` — licitações e contratos.
 - `GET /api/santarem/*` — proxy com cache para endpoints das APIs oficiais.
@@ -76,6 +77,7 @@ Respostas dos snapshots incluem `x-cache: HIT` e `x-cache-source: redis|postgres
 ## Limitações conhecidas
 
 - O endpoint oficial de agenda do prefeito retorna 404 na API do Portal da Transparência. A página do Prefeito registra essa indisponibilidade e não exibe compromissos estimados.
-- Apenas os pagamentos que possuem ordem de pagamento em PDF disponível na API são exibidos como comprovantes.
+- Os comprovantes são as ordens de pagamento em PDF localizadas nas cinco unidades com maior volume de pagamento do mês (até 8 empenhos por unidade, limite de 60 comprovantes). Nem todo empenho possui ordem de pagamento disponível na API; apenas os documentos existentes são exibidos.
+- A aba de Leis Orgânicas consulta o tipo de matéria "Projeto de Emenda à Lei Orgânica" (PELO) do SAPL. A API não possui um tipo autônomo de Lei Orgânica sancionada, então o portal exibe apenas os projetos protocolados desse tipo e informa essa limitação.
 - O ano corrente é marcado como parcial; as diferenças comparam os totais já publicados, sem projeção.
 - O servidor local lê as variáveis de `.env.local`; o workflow do GitHub Actions usa apenas os secrets configurados no repositório.

@@ -2,6 +2,10 @@ import { useEffect, useState, type FormEvent } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Container from '@mui/material/Container';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
 import Divider from '@mui/material/Divider';
 import Drawer from '@mui/material/Drawer';
 import IconButton from '@mui/material/IconButton';
@@ -18,7 +22,7 @@ import DarkModeIcon from '@mui/icons-material/DarkMode';
 import LightModeIcon from '@mui/icons-material/LightMode';
 import MenuIcon from '@mui/icons-material/Menu';
 import SearchIcon from '@mui/icons-material/Search';
-import { buildSearchPath, navigate } from '../../lib/router';
+import { buildSearchPath, navigate, type AppRoute } from '../../lib/router';
 import logoSantarem from './santaremLogo.png';
 
 type NavItem = { label: string; href: string };
@@ -31,6 +35,81 @@ const NAV_ITEMS: readonly NavItem[] = [
   { label: 'Licitações', href: '#/licitacoes' },
   { label: 'Sobre', href: '#/sobre' },
 ];
+
+const SITE_MAP_ITEMS: ReadonlyArray<{ label: string; href: string; description: string }> = [
+  {
+    label: 'Início',
+    href: '#/',
+    description: 'Resumo dos dados e atalhos para as seções do portal.',
+  },
+  {
+    label: 'Câmara e vereadores',
+    href: '#/camara',
+    description: 'Presenças, faltas, votações, projetos de lei e leis orgânicas por vereador.',
+  },
+  {
+    label: 'Prefeito e autoridades',
+    href: '#/prefeito',
+    description: 'Documentos oficiais de autoridades e status da agenda do prefeito.',
+  },
+  {
+    label: 'Gastos e comprovantes',
+    href: '#/gastos',
+    description: 'Totais anuais, diferença entre exercícios, unidades e comprovantes em PDF.',
+  },
+  {
+    label: 'Licitações e contratos',
+    href: '#/licitacoes',
+    description: 'Processos licitatórios, anexos e contratos publicados.',
+  },
+  {
+    label: 'Busca no portal',
+    href: '#/buscar',
+    description: 'Pesquisa integrada nos dados da Câmara e da Prefeitura.',
+  },
+  {
+    label: 'Sobre o projeto',
+    href: '#/sobre',
+    description: 'Fontes oficiais, atualização dos dados e limitações conhecidas.',
+  },
+];
+
+const PREFS_KEY = 'sua-santarem:preferencias';
+const SEARCH_PORTALS = ['todos', 'prefeitura', 'camara', 'gastos'] as const;
+
+type AccessibilityPrefs = {
+  dark: boolean;
+  highContrast: boolean;
+  fontStep: number;
+};
+
+const DEFAULT_PREFS: AccessibilityPrefs = {
+  dark: false,
+  highContrast: false,
+  fontStep: 0,
+};
+
+function loadPrefs(): AccessibilityPrefs {
+  try {
+    const raw = window.localStorage.getItem(PREFS_KEY);
+    if (!raw) return DEFAULT_PREFS;
+    const parsed = JSON.parse(raw) as Partial<AccessibilityPrefs>;
+    return {
+      dark: Boolean(parsed.dark),
+      highContrast: Boolean(parsed.highContrast),
+      fontStep:
+        typeof parsed.fontStep === 'number'
+          ? Math.max(-2, Math.min(2, Math.round(parsed.fontStep)))
+          : 0,
+    };
+  } catch {
+    return DEFAULT_PREFS;
+  }
+}
+
+function normalizePortal(value: string | null | undefined): string {
+  return value && (SEARCH_PORTALS as readonly string[]).includes(value) ? value : 'todos';
+}
 
 function isNavActive(activePath: string | undefined, href: string): boolean {
   if (!activePath) return false;
@@ -94,6 +173,8 @@ function UtilityBar({
   onToggleDark,
   onToggleContrast,
   onChangeFont,
+  onOpenA11y,
+  onOpenSitemap,
 }: {
   dark: boolean;
   highContrast: boolean;
@@ -101,6 +182,8 @@ function UtilityBar({
   onToggleDark: () => void;
   onToggleContrast: () => void;
   onChangeFont: (delta: number) => void;
+  onOpenA11y: () => void;
+  onOpenSitemap: () => void;
 }) {
   return (
     <Box
@@ -239,33 +322,37 @@ function UtilityBar({
               />
             </Box>
 
-            <Box component="a" href="#/sobre" sx={topLinkSx}>
+            <Button
+              size="small"
+              onClick={onOpenSitemap}
+              aria-haspopup="dialog"
+              sx={{ ...topLinkSx, border: 0, bgcolor: 'transparent', cursor: 'pointer' }}
+            >
               Mapa do Site
-            </Box>
+            </Button>
 
-            <Box
-              component="a"
-              href="#/sobre"
+            <Button
+              onClick={onOpenA11y}
+              aria-haspopup="dialog"
+              startIcon={<AccessibilityNewIcon sx={{ fontSize: 18 }} />}
               sx={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 0.75,
                 bgcolor: '#ffffff',
                 color: '#0b5597',
                 fontSize: '0.8rem',
                 fontWeight: 700,
-                textDecoration: 'none',
+                textTransform: 'none',
+                lineHeight: 1.4,
                 borderRadius: '999px',
                 px: 1.5,
                 py: 0.5,
+                minWidth: 0,
                 whiteSpace: 'nowrap',
                 '&:hover': { bgcolor: 'var(--accent)', color: 'var(--accent-fg)' },
                 transitionProperty: 'background-color, color',
               }}
             >
-              <AccessibilityNewIcon sx={{ fontSize: 18 }} />
               Acessibilidade
-            </Box>
+            </Button>
           </Box>
         </Box>
       </Container>
@@ -355,13 +442,23 @@ function Brand() {
   );
 }
 
-function SearchBar() {
-  const [query, setQuery] = useState('');
-  const [portal, setPortal] = useState('todos');
+function SearchBar({ route }: { route?: AppRoute }) {
+  const isSearchRoute = route?.path === '/buscar';
+  const [query, setQuery] = useState(() =>
+    isSearchRoute ? route?.query.get('q') ?? '' : '',
+  );
+  const [portal, setPortal] = useState(() =>
+    isSearchRoute ? normalizePortal(route?.query.get('portal')) : 'todos',
+  );
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     navigate(buildSearchPath(query, portal));
+  };
+
+  const handlePortalChange = (nextPortal: string) => {
+    setPortal(nextPortal);
+    navigate(buildSearchPath(query, nextPortal));
   };
 
   return (
@@ -396,7 +493,7 @@ function SearchBar() {
           component="select"
           aria-label="Portal de busca"
           value={portal}
-          onChange={(event) => setPortal(event.target.value)}
+          onChange={(event) => handlePortalChange(event.target.value)}
           sx={{
             border: 0,
             outline: 0,
@@ -547,11 +644,222 @@ function MobileMenu({
   );
 }
 
-const Header = ({ activePath }: { activePath?: string }) => {
+function AccessibilityDialog({
+  open,
+  onClose,
+  dark,
+  highContrast,
+  fontStep,
+  onToggleDark,
+  onToggleContrast,
+  onChangeFont,
+  onReset,
+}: {
+  open: boolean;
+  onClose: () => void;
+  dark: boolean;
+  highContrast: boolean;
+  fontStep: number;
+  onToggleDark: () => void;
+  onToggleContrast: () => void;
+  onChangeFont: (delta: number) => void;
+  onReset: () => void;
+}) {
+  const rowSx = {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 2,
+    py: 1.5,
+    borderBottom: '1px solid var(--surface-border)',
+  } as const;
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      fullWidth
+      maxWidth="xs"
+      aria-labelledby="a11y-dialog-title"
+      slotProps={{
+        paper: {
+          sx: {
+            bgcolor: 'var(--surface)',
+            color: 'var(--surface-fg)',
+            border: '1px solid var(--surface-border)',
+          },
+        },
+      }}
+    >
+      <DialogTitle id="a11y-dialog-title" sx={{ fontWeight: 800, fontSize: '1.15rem' }}>
+        Opções de acessibilidade
+      </DialogTitle>
+      <DialogContent>
+        <Box sx={rowSx}>
+          <Box>
+            <Typography component="p" sx={{ m: 0, fontWeight: 700 }}>
+              Modo escuro
+            </Typography>
+            <Typography component="p" sx={{ m: 0, color: 'var(--surface-muted)', fontSize: '0.82rem' }}>
+              Reduz o brilho da tela com fundo escuro.
+            </Typography>
+          </Box>
+          <Switch
+            checked={dark}
+            onChange={onToggleDark}
+            slotProps={{ input: { 'aria-label': 'Alternar modo escuro' } }}
+          />
+        </Box>
+        <Box sx={rowSx}>
+          <Box>
+            <Typography component="p" sx={{ m: 0, fontWeight: 700 }}>
+              Alto contraste
+            </Typography>
+            <Typography component="p" sx={{ m: 0, color: 'var(--surface-muted)', fontSize: '0.82rem' }}>
+              Fundo preto, texto branco e realces em amarelo.
+            </Typography>
+          </Box>
+          <Switch
+            checked={highContrast}
+            onChange={onToggleContrast}
+            slotProps={{ input: { 'aria-label': 'Alternar alto contraste' } }}
+          />
+        </Box>
+        <Box sx={{ ...rowSx, borderBottom: 0 }}>
+          <Box>
+            <Typography component="p" sx={{ m: 0, fontWeight: 700 }}>
+              Tamanho do texto
+            </Typography>
+            <Typography component="p" sx={{ m: 0, color: 'var(--surface-muted)', fontSize: '0.82rem' }}>
+              Atual: {100 + fontStep * 6.25}%
+            </Typography>
+          </Box>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+            <Button
+              variant="outlined"
+              size="small"
+              onClick={() => onChangeFont(-1)}
+              disabled={fontStep <= -2}
+              aria-label="Diminuir tamanho da fonte"
+              sx={{ minWidth: 40, fontWeight: 800, borderColor: 'var(--surface-border)' }}
+            >
+              A-
+            </Button>
+            <Button
+              variant="outlined"
+              size="small"
+              onClick={() => onChangeFont(1)}
+              disabled={fontStep >= 2}
+              aria-label="Aumentar tamanho da fonte"
+              sx={{ minWidth: 40, fontWeight: 800, borderColor: 'var(--surface-border)' }}
+            >
+              A+
+            </Button>
+          </Box>
+        </Box>
+        <Typography
+          component="p"
+          sx={{ m: 0, mt: 1.5, color: 'var(--surface-muted)', fontSize: '0.8rem', lineHeight: 1.55 }}
+        >
+          As preferências ficam salvas neste navegador e podem ser restauradas a
+          qualquer momento.
+        </Typography>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
+        <Button onClick={onReset} sx={{ textTransform: 'none', fontWeight: 700 }}>
+          Restaurar padrões
+        </Button>
+        <Button
+          onClick={onClose}
+          variant="contained"
+          sx={{
+            textTransform: 'none',
+            fontWeight: 700,
+            bgcolor: 'var(--brand-blue, #0b5597)',
+            '&:hover': { bgcolor: 'var(--brand-blue-strong, #073c6d)' },
+          }}
+        >
+          Fechar
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function SitemapDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      fullWidth
+      maxWidth="sm"
+      aria-labelledby="sitemap-dialog-title"
+      slotProps={{
+        paper: {
+          sx: {
+            bgcolor: 'var(--surface)',
+            color: 'var(--surface-fg)',
+            border: '1px solid var(--surface-border)',
+          },
+        },
+      }}
+    >
+      <DialogTitle id="sitemap-dialog-title" sx={{ fontWeight: 800, fontSize: '1.15rem' }}>
+        Mapa do Site
+      </DialogTitle>
+      <DialogContent>
+        <Box sx={{ display: 'grid', gap: 1 }}>
+          {SITE_MAP_ITEMS.map((item) => (
+            <Box
+              key={item.href}
+              component="a"
+              href={item.href}
+              onClick={onClose}
+              sx={{
+                display: 'block',
+                border: '1px solid var(--surface-border)',
+                borderRadius: 2,
+                p: 1.5,
+                color: 'inherit',
+                textDecoration: 'none',
+                transitionProperty: 'border-color, background-color',
+                '&:hover': { borderColor: 'var(--brand-blue, #0b5597)', bgcolor: 'var(--page-bg)' },
+              }}
+            >
+              <Typography component="span" sx={{ display: 'block', fontWeight: 800, fontSize: '0.95rem' }}>
+                {item.label}
+              </Typography>
+              <Typography component="span" sx={{ display: 'block', mt: 0.25, color: 'var(--surface-muted)', fontSize: '0.84rem', lineHeight: 1.5 }}>
+                {item.description}
+              </Typography>
+            </Box>
+          ))}
+        </Box>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2.5 }}>
+        <Button
+          onClick={onClose}
+          variant="contained"
+          sx={{
+            textTransform: 'none',
+            fontWeight: 700,
+            bgcolor: 'var(--brand-blue, #0b5597)',
+            '&:hover': { bgcolor: 'var(--brand-blue-strong, #073c6d)' },
+          }}
+        >
+          Fechar
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+const Header = ({ activePath, route }: { activePath?: string; route?: AppRoute }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [dark, setDark] = useState(false);
-  const [highContrast, setHighContrast] = useState(false);
-  const [fontStep, setFontStep] = useState(0);
+  const [a11yOpen, setA11yOpen] = useState(false);
+  const [sitemapOpen, setSitemapOpen] = useState(false);
+  const [prefs, setPrefs] = useState<AccessibilityPrefs>(loadPrefs);
+  const { dark, highContrast, fontStep } = prefs;
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -565,8 +873,22 @@ const Header = ({ activePath }: { activePath?: string }) => {
     document.documentElement.style.fontSize = `${100 + fontStep * 6.25}%`;
   }, [fontStep]);
 
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    } catch {
+      // Storage may be unavailable in private browsing; preferences still apply.
+    }
+  }, [prefs]);
+
+  const toggleDark = () => setPrefs((current) => ({ ...current, dark: !current.dark }));
+  const toggleContrast = () =>
+    setPrefs((current) => ({ ...current, highContrast: !current.highContrast }));
   const handleFontChange = (delta: number) => {
-    setFontStep((current) => Math.max(-2, Math.min(2, current + delta)));
+    setPrefs((current) => ({
+      ...current,
+      fontStep: Math.max(-2, Math.min(2, current.fontStep + delta)),
+    }));
   };
 
   return (
@@ -575,9 +897,11 @@ const Header = ({ activePath }: { activePath?: string }) => {
         dark={dark}
         highContrast={highContrast}
         fontStep={fontStep}
-        onToggleDark={() => setDark((value) => !value)}
-        onToggleContrast={() => setHighContrast((value) => !value)}
+        onToggleDark={toggleDark}
+        onToggleContrast={toggleContrast}
         onChangeFont={handleFontChange}
+        onOpenA11y={() => setA11yOpen(true)}
+        onOpenSitemap={() => setSitemapOpen(true)}
       />
 
       <Box
@@ -646,7 +970,14 @@ const Header = ({ activePath }: { activePath?: string }) => {
             </IconButton>
           </Box>
 
-          <SearchBar />
+          <SearchBar
+            key={
+              route?.path === '/buscar'
+                ? `/buscar?${route.query.toString()}`
+                : route?.path ?? 'inicio'
+            }
+            route={route}
+          />
         </Container>
       </Box>
 
@@ -654,9 +985,23 @@ const Header = ({ activePath }: { activePath?: string }) => {
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         dark={dark}
-        onToggleDark={() => setDark((value) => !value)}
+        onToggleDark={toggleDark}
         activePath={activePath}
       />
+
+      <AccessibilityDialog
+        open={a11yOpen}
+        onClose={() => setA11yOpen(false)}
+        dark={dark}
+        highContrast={highContrast}
+        fontStep={fontStep}
+        onToggleDark={toggleDark}
+        onToggleContrast={toggleContrast}
+        onChangeFont={handleFontChange}
+        onReset={() => setPrefs(DEFAULT_PREFS)}
+      />
+
+      <SitemapDialog open={sitemapOpen} onClose={() => setSitemapOpen(false)} />
     </Box>
   );
 };

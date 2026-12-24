@@ -93,7 +93,7 @@ function HomePage() {
               letterSpacing: '-0.025em',
             }}
           >
-            Acompanhe Santarém com dados oficiais, sem números inventados
+            Acompanhe Santarém com dados oficiais da Câmara e da Prefeitura
           </Typography>
           <Typography
             component="p"
@@ -176,14 +176,14 @@ function HomePage() {
               ? `${formatNumber(licitacoes.licitacoes.length)} / ${formatNumber(licitacoes.contratos.length)}`
               : '…'
           }
-          helper="Licitações publicadas e contratos listados no snapshot"
+          helper="Licitações publicadas e contratos listados"
         />
         <StatCard
           label="Comprovantes disponíveis"
           value={gastos ? formatNumber(gastos.comprovantes.length) : '…'}
           helper={
             gastos
-              ? `${gastos.mes}/${gastos.ano} • unidade de maior gasto`
+              ? `${gastos.mes}/${gastos.ano} • ordens de pagamento em PDF`
               : 'Consultando comprovantes oficiais…'
           }
         />
@@ -199,7 +199,7 @@ function HomePage() {
           component="h2"
           sx={{ m: 0, mb: 2, fontSize: { xs: '1.3rem', md: '1.6rem' }, fontWeight: 800 }}
         >
-          Explore o MVP
+          O que você pode consultar no portal
         </Typography>
         <Box
           sx={{
@@ -214,8 +214,9 @@ function HomePage() {
               Câmara e vereadores
             </Typography>
             <Typography component="p" sx={{ m: 0, color: 'var(--surface-muted)', lineHeight: 1.6 }}>
-              Presenças, faltas com justificativas, votações nominais e projetos
-              de lei apresentados por cada vereador da legislatura atual.
+              Presenças, faltas com justificativas, votações nominais, projetos
+              de lei e leis orgânicas de cada vereador da legislatura atual, com
+              filtro por ano e mês.
             </Typography>
             <Box sx={{ mt: 'auto', pt: 1 }}>
               <Button

@@ -16,8 +16,10 @@ import {
   StatCard,
   Surface,
 } from '../components/Page';
+import { PaginationControls } from '../components/PaginationControls';
 import { formatBRL, formatNumber, normalizeText } from '../lib/format';
 import { useMvp } from '../lib/mvp';
+import { usePagination } from '../lib/pagination';
 
 function LicitacoesPage() {
   const { state, retry } = useMvp('licitacoes');
@@ -44,6 +46,10 @@ function LicitacoesPage() {
         .sort((a, b) => b.id - a.id),
     };
   }, [filter, state]);
+
+  const filterKey = normalizeText(filter);
+  const licitacoesPagination = usePagination(filtered.licitacoes, 8, filterKey);
+  const contratosPagination = usePagination(filtered.contratos, 8, filterKey);
 
   if (state.status === 'loading') {
     return (
@@ -86,8 +92,8 @@ function LicitacoesPage() {
           mb: 3,
         }}
       >
-        <StatCard label="Licitações no snapshot" value={formatNumber(state.data.licitacoes.length)} helper="Publicações dos últimos meses disponíveis" />
-        <StatCard label="Contratos no snapshot" value={formatNumber(state.data.contratos.length)} helper="Exercícios de 2025 e 2026" />
+        <StatCard label="Licitações publicadas" value={formatNumber(state.data.licitacoes.length)} helper="Publicações dos últimos meses disponíveis" />
+        <StatCard label="Contratos publicados" value={formatNumber(state.data.contratos.length)} helper="Exercícios de 2025 e 2026" />
         <StatCard label="Valor total dos contratos" value={formatBRL(totalContratos)} helper="Soma dos contratos listados" />
       </Box>
 
@@ -141,6 +147,7 @@ function LicitacoesPage() {
         {filtered.licitacoes.length === 0 ? (
           <EmptyState>Nenhuma licitação encontrada com o filtro informado.</EmptyState>
         ) : (
+          <>
           <Box
             component="ul"
             sx={{
@@ -152,7 +159,7 @@ function LicitacoesPage() {
               gridTemplateColumns: { xs: '1fr', lg: 'repeat(2, minmax(0, 1fr))' },
             }}
           >
-            {filtered.licitacoes.map((item) => (
+            {licitacoesPagination.pageItems.map((item) => (
               <Box
                 component="li"
                 key={`${item.id}-${item.numero}`}
@@ -204,6 +211,17 @@ function LicitacoesPage() {
               </Box>
             ))}
           </Box>
+          <PaginationControls
+            page={licitacoesPagination.page}
+            pageCount={licitacoesPagination.pageCount}
+            total={licitacoesPagination.total}
+            start={licitacoesPagination.start}
+            end={licitacoesPagination.end}
+            onPageChange={licitacoesPagination.setPage}
+            itemLabel="licitações"
+            ariaLabel="Paginação de licitações"
+          />
+          </>
         )}
       </Surface>
 
@@ -216,6 +234,7 @@ function LicitacoesPage() {
         {filtered.contratos.length === 0 ? (
           <EmptyState>Nenhum contrato encontrado com o filtro informado.</EmptyState>
         ) : (
+          <>
           <Box
             component="ul"
             sx={{
@@ -227,7 +246,7 @@ function LicitacoesPage() {
               gridTemplateColumns: { xs: '1fr', lg: 'repeat(2, minmax(0, 1fr))' },
             }}
           >
-            {filtered.contratos.map((item) => (
+            {contratosPagination.pageItems.map((item) => (
               <Box
                 component="li"
                 key={`${item.id}-${item.ano}-${item.numero}`}
@@ -281,6 +300,17 @@ function LicitacoesPage() {
               </Box>
             ))}
           </Box>
+          <PaginationControls
+            page={contratosPagination.page}
+            pageCount={contratosPagination.pageCount}
+            total={contratosPagination.total}
+            start={contratosPagination.start}
+            end={contratosPagination.end}
+            onPageChange={contratosPagination.setPage}
+            itemLabel="contratos"
+            ariaLabel="Paginação de contratos"
+          />
+          </>
         )}
         <Typography component="p" sx={{ m: 0, mt: 2, color: 'var(--surface-muted)', fontSize: '0.8rem', lineHeight: 1.55 }}>
           Fonte:{' '}

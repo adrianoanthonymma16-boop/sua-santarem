@@ -67,7 +67,7 @@ function App() {
 
   return (
     <>
-      <Header activePath={route.path} />
+      <Header activePath={route.path} route={route} />
       <Box component="main" id="conteudo" className="site-main">
         {renderRoute(route)}
       </Box>
