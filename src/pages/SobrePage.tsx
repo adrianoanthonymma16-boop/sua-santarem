@@ -38,7 +38,8 @@ function SobrePage() {
                 sapl.santarem.pa.leg.br/api
               </ExternalLink>
               ) — parlamentares, mandatos, presenças, justificativas de ausência,
-              votações nominais e matérias legislativas.
+              votações nominais, matérias legislativas, normas jurídicas,
+              relações entre normas e assuntos oficiais.
             </li>
             <li>
               <strong>Prefeitura:</strong> API do Portal da Transparência (
@@ -138,6 +139,58 @@ function SobrePage() {
                 Quando um PELO já foi promulgado, o portal exibe o vínculo com a
                 emenda correspondente. As fotos dos vereadores são as imagens
                 oficiais cadastradas no SAPL.
+              </Typography>
+            </Box>
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 1.25,
+                flexWrap: 'wrap',
+                border: '1px solid var(--surface-border)',
+                borderRadius: 2,
+                p: 2,
+              }}
+            >
+              <Pill tone="neutral">Leis e normas</Pill>
+              <Typography component="p" sx={{ m: 0, flex: '1 1 320px', lineHeight: 1.6 }}>
+                O dossiê de Leis do Município reúne as normas municipais do SAPL
+                (leis ordinárias e complementares, Lei Orgânica e emendas,
+                decretos, resoluções, decretos legislativos e regimento interno).
+                A situação de cada norma é derivada das relações oficiais
+                registradas no SAPL (<code>norma/normarelacionada</code>):
+                revogação, suspensão ou inconstitucionalidade integral marcam a
+                norma como revogada, e relações de alteração marcam como
+                alterada. Normas sem relação
+                registrada aparecem como vigentes, portanto o SAPL pode não
+                refletir revogações não cadastradas. Os temas usam a taxonomia
+                oficial de assuntos das normas; quando não há assunto
+                informado, o item aparece como “Sem tema informado”.
+              </Typography>
+            </Box>
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 1.25,
+                flexWrap: 'wrap',
+                border: '1px solid var(--surface-border)',
+                borderRadius: 2,
+                p: 2,
+              }}
+            >
+              <Pill tone="neutral">Projetos apresentados</Pill>
+              <Typography component="p" sx={{ m: 0, flex: '1 1 320px', lineHeight: 1.6 }}>
+                A situação dos projetos é derivada dos campos oficiais do SAPL:
+                projetos com norma vinculada aparecem como “Transformado em
+                norma”, os marcados como em tramitação aparecem como “Em
+                tramitação” e os demais como “Fora de tramitação” (sem norma
+                vinculada no SAPL). O campo de resultado do SAPL está vazio para
+                todos os projetos e não há relação oficial útil de temas nas
+                matérias; por isso os temas dos projetos usam os assuntos da
+                norma vinculada, quando houver. As tramitações detalhadas de
+                cada projeto não são carregadas para respeitar o limite de
+                requisições das APIs oficiais.
               </Typography>
             </Box>
             <Box

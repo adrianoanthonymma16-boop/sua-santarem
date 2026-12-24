@@ -145,11 +145,12 @@ async function saplPage(
 async function saplAll(
   path: string,
   params: Record<string, string | number> = {},
+  maxPages = 5,
 ): Promise<{ results: JsonRecord[]; total: number }> {
   const first = await saplPage(path, { ...params, page_size: 100, page: 1 });
   const results = [...first.results];
   let page = 2;
-  while (results.length < first.total && page <= 5) {
+  while (results.length < first.total && page <= maxPages) {
     const next = await saplPage(path, { ...params, page_size: 100, page });
     if (next.results.length === 0) break;
     results.push(...next.results);
@@ -811,6 +812,342 @@ async function syncLicitacoes(): Promise<void> {
   console.log(`[sync] mvp licitacoes (${licitacoes.length} licitações, ${contratos.length} contratos)`);
 }
 
+
+const NORM_TYPE_LABELS: Record<number, string> = {
+  1: 'Lei Ordinária',
+  2: 'Lei Complementar',
+  3: 'Lei Orgânica',
+  4: 'Emenda à Lei Orgânica',
+  6: 'Decreto do Executivo',
+  11: 'Decreto Municipal',
+  12: 'Resolução',
+  13: 'Decreto Legislativo',
+  14: 'Regimento Interno',
+};
+const NORM_TYPES = [1, 2, 3, 4, 6, 11, 12, 13, 14] as const;
+
+const PROJECT_TYPE_LABELS: Record<number, string> = {
+  1: 'Projeto de Lei Ordinária',
+  2: 'Projeto de Resolução',
+  5: 'Projeto de Lei Complementar',
+  6: 'Projeto de Decreto Legislativo',
+  13: 'Projeto de Emenda à Lei Orgânica',
+  14: 'Ante-Projeto de Lei',
+  16: 'Projeto de Lei de Terras',
+  22: 'Projeto de Decreto Legislativo Financeiro',
+};
+const PROJECT_TYPES = [1, 2, 5, 6, 13, 14, 16, 22] as const;
+
+const REVOKING_RELATION_TYPES = new Set([2, 4, 11, 12]);
+const ALTERING_RELATION_TYPES = new Set([1, 3, 10, 13]);
+
+type StatusNorma = 'vigente' | 'alterada' | 'revogada';
+
+type NormaRevogadora = {
+  id: number;
+  titulo: string;
+  data: string;
+  textoIntegral: string;
+};
+
+type NormaSync = {
+  id: number;
+  tipoId: number;
+  tipo: string;
+  numero: string;
+  ano: number;
+  data: string;
+  ementa: string;
+  textoIntegral: string;
+  temas: string[];
+  materiaId: number | null;
+  status: StatusNorma;
+  revogadaPor: NormaRevogadora[];
+};
+
+type LeisContext = {
+  normaByMateria: Map<
+    number,
+    {
+      id: number;
+      titulo: string;
+      tipoId: number;
+      tipo: string;
+      numero: string;
+      ano: number;
+      data: string;
+      textoIntegral: string;
+      status: StatusNorma;
+      temas: string[];
+    }
+  >;
+};
+
+function formatNumero(raw: string): string {
+  const trimmed = raw.trim();
+  if (/^\d{5,}$/.test(trimmed)) {
+    return new Intl.NumberFormat('pt-BR').format(Number(trimmed));
+  }
+  return trimmed;
+}
+
+function normaTitulo(tipoIdOrLabel: number | string, numero: string, ano: number): string {
+  const label =
+    typeof tipoIdOrLabel === 'number'
+      ? NORM_TYPE_LABELS[tipoIdOrLabel] ?? `Norma ${tipoIdOrLabel}`
+      : tipoIdOrLabel;
+  const number = formatNumero(numero);
+  return ano > 0 ? `${label} nº ${number}/${ano}` : `${label} nº ${number}`;
+}
+
+async function syncLeis(): Promise<LeisContext> {
+  const themePage = await saplPage('norma/assuntonorma/', { page_size: 100 });
+  const themeNames = new Map<number, string>();
+  for (const item of themePage.results) {
+    const id = asNumber(item.id);
+    const name = asString(item.assunto).trim() || asString(item.descricao).trim();
+    if (id > 0 && name) themeNames.set(id, name);
+  }
+
+  const rawNorms: Array<{ tipoId: number; raw: JsonRecord }> = [];
+  for (const tipoId of NORM_TYPES) {
+    const page = await saplAll('norma/normajuridica/', { tipo: tipoId }, 200);
+    for (const raw of page.results) rawNorms.push({ tipoId, raw });
+    console.log(`[sync] normas tipo ${tipoId}: ${page.results.length}/${page.total}`);
+  }
+
+  const normas: NormaSync[] = [];
+  const normaById = new Map<number, NormaSync>();
+
+  for (const { tipoId, raw } of rawNorms) {
+    const id = asNumber(raw.id);
+    if (id <= 0) continue;
+    const numero = asString(raw.numero).trim();
+    const ano = asNumber(raw.ano) || Number(asString(raw.data).slice(0, 4)) || 0;
+    const temas = Array.from(
+      new Set(
+        asArray(raw.assuntos)
+          .map((value) => themeNames.get(asNumber(value)))
+          .filter((value): value is string => Boolean(value)),
+      ),
+    ).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    const materiaId =
+      raw.materia == null ? null : asNumber(raw.materia) || null;
+
+    const norma: NormaSync = {
+      id,
+      tipoId,
+      tipo: NORM_TYPE_LABELS[tipoId] ?? `Norma ${tipoId}`,
+      numero,
+      ano,
+      data: asString(raw.data),
+      ementa: asString(raw.ementa).trim(),
+      textoIntegral: toHttps(asString(raw.texto_integral).trim()),
+      temas,
+      materiaId,
+      status: 'vigente',
+      revogadaPor: [],
+    };
+    normas.push(norma);
+    normaById.set(id, norma);
+  }
+
+  const relationsPage = await saplAll('norma/normarelacionada/', {}, 20);
+  const alteredTargets = new Set<number>();
+  const revokedBy = new Map<number, Map<number, NormaRevogadora>>();
+
+  for (const relation of relationsPage.results) {
+    const relationType = asNumber(relation.tipo_vinculo);
+    const principalId = asNumber(relation.norma_principal);
+    const relatedId = asNumber(relation.norma_relacionada);
+    if (relationType <= 0 || principalId <= 0 || relatedId <= 0) continue;
+
+    if (ALTERING_RELATION_TYPES.has(relationType) && normaById.has(relatedId)) {
+      alteredTargets.add(relatedId);
+    }
+
+    if (REVOKING_RELATION_TYPES.has(relationType) && normaById.has(relatedId)) {
+      const principal = normaById.get(principalId);
+      const summary: NormaRevogadora = principal
+        ? {
+            id: principal.id,
+            titulo: normaTitulo(principal.tipoId, principal.numero, principal.ano),
+            data: principal.data,
+            textoIntegral: principal.textoIntegral,
+          }
+        : {
+            id: principalId,
+            titulo: `Norma nº ${principalId}`,
+            data: '',
+            textoIntegral: '',
+          };
+      const entries = revokedBy.get(relatedId) ?? new Map<number, NormaRevogadora>();
+      if (!entries.has(principalId)) entries.set(principalId, summary);
+      revokedBy.set(relatedId, entries);
+    }
+  }
+
+  for (const norma of normas) {
+    const revokers = revokedBy.get(norma.id);
+    if (revokers && revokers.size > 0) {
+      norma.status = 'revogada';
+      norma.revogadaPor = Array.from(revokers.values()).sort(
+        (a, b) => b.data.localeCompare(a.data) || b.id - a.id,
+      );
+    } else if (alteredTargets.has(norma.id)) {
+      norma.status = 'alterada';
+    }
+  }
+
+  normas.sort(
+    (a, b) =>
+      b.data.localeCompare(a.data) || b.ano - a.ano || b.id - a.id,
+  );
+
+  const totalVigentes = normas.filter((norma) => norma.status === 'vigente').length;
+  const totalAlteradas = normas.filter((norma) => norma.status === 'alterada').length;
+  const totalRevogadas = normas.filter((norma) => norma.status === 'revogada').length;
+  const temas = Array.from(new Set(normas.flatMap((norma) => norma.temas))).sort(
+    (a, b) => a.localeCompare(b, 'pt-BR'),
+  );
+  const anos = Array.from(
+    new Set(normas.map((norma) => norma.ano).filter((ano) => ano > 0)),
+  ).sort((a, b) => b - a);
+  const observacao =
+    'A situação "alterada" ou "revogada" é derivada das relações oficiais de normas do SAPL (revogação, suspensão ou inconstitucionalidade integral e alteração). O SAPL pode não registrar todas as revogações; normas sem relação registrada aparecem como vigentes. Os temas seguem a taxonomia oficial de assuntos do SAPL; normas sem assunto aparecem como "Sem tema informado".';
+
+  await writeCache(
+    'mvp:leis',
+    'sapl',
+    'leis',
+    {
+      atualizadoEm: new Date().toISOString(),
+      totalNormas: normas.length,
+      totalVigentes,
+      totalAlteradas,
+      totalRevogadas,
+      normas,
+      temas,
+      anos,
+      observacao,
+    },
+    TTL_SECONDS,
+  );
+  console.log(
+    `[sync] mvp leis (${normas.length} normas: ${totalVigentes} vigentes, ${totalAlteradas} alteradas, ${totalRevogadas} revogadas)`,
+  );
+
+  const normaByMateria: LeisContext['normaByMateria'] = new Map();
+  for (const norma of normas) {
+    if (!norma.materiaId || normaByMateria.has(norma.materiaId)) continue;
+    normaByMateria.set(norma.materiaId, {
+      id: norma.id,
+      titulo: normaTitulo(norma.tipoId, norma.numero, norma.ano),
+      tipoId: norma.tipoId,
+      tipo: norma.tipo,
+      numero: norma.numero,
+      ano: norma.ano,
+      data: norma.data,
+      textoIntegral: norma.textoIntegral,
+      status: norma.status,
+      temas: norma.temas,
+    });
+  }
+  return { normaByMateria };
+}
+
+async function syncProjetos(context: LeisContext | null): Promise<void> {
+  if (!context) {
+    throw new Error('Snapshot de leis indisponível para vincular os projetos.');
+  }
+
+  const rawProjects: Array<{ tipoId: number; raw: JsonRecord }> = [];
+  for (const tipoId of PROJECT_TYPES) {
+    const page = await saplAll('materia/materialegislativa/', { tipo: tipoId }, 500);
+    for (const raw of page.results) rawProjects.push({ tipoId, raw });
+    console.log(`[sync] projetos tipo ${tipoId}: ${page.results.length}/${page.total}`);
+  }
+
+  const projetos = rawProjects
+    .map(({ tipoId, raw }) => {
+      const id = asNumber(raw.id);
+      if (id <= 0) return null;
+      const linkedNorm = context.normaByMateria.get(id) ?? null;
+      const emTramitacao = Boolean(raw.em_tramitacao);
+      const situacao: 'transformado' | 'tramitando' | 'encerrado' = linkedNorm
+        ? 'transformado'
+        : emTramitacao
+          ? 'tramitando'
+          : 'encerrado';
+
+      return {
+        id,
+        tipoId,
+        tipo: PROJECT_TYPE_LABELS[tipoId] ?? `Projeto ${tipoId}`,
+        numero: asNumber(raw.numero),
+        ano: asNumber(raw.ano),
+        data: asString(raw.data_apresentacao),
+        ementa: asString(raw.ementa).trim(),
+        textoOriginal: toHttps(asString(raw.texto_original).trim()),
+        emTramitacao,
+        situacao,
+        observacao: asString(raw.observacao).trim(),
+        temas: linkedNorm ? linkedNorm.temas : [],
+        norma: linkedNorm
+          ? {
+              id: linkedNorm.id,
+              tipoId: linkedNorm.tipoId,
+              titulo: linkedNorm.titulo,
+              data: linkedNorm.data,
+              textoIntegral: linkedNorm.textoIntegral,
+              status: linkedNorm.status,
+            }
+          : null,
+      };
+    })
+    .filter((projeto): projeto is NonNullable<typeof projeto> => projeto !== null)
+    .sort(
+      (a, b) =>
+        b.data.localeCompare(a.data) ||
+        b.ano - a.ano ||
+        b.numero - a.numero ||
+        b.id - a.id,
+    );
+
+  const totalTransformados = projetos.filter((item) => item.situacao === 'transformado').length;
+  const totalEmTramitacao = projetos.filter((item) => item.situacao === 'tramitando').length;
+  const totalForaTramitacao = projetos.filter((item) => item.situacao === 'encerrado').length;
+  const temas = Array.from(new Set(projetos.flatMap((item) => item.temas))).sort(
+    (a, b) => a.localeCompare(b, 'pt-BR'),
+  );
+  const anos = Array.from(
+    new Set(projetos.map((item) => item.ano).filter((ano) => ano > 0)),
+  ).sort((a, b) => b - a);
+  const observacao =
+    'A situação dos projetos é derivada dos campos oficiais do SAPL: projetos com norma vinculada aparecem como "Transformado em norma"; os marcados como em tramitação aparecem como "Em tramitação"; os demais aparecem como "Fora de tramitação" (sem norma vinculada no SAPL). O campo resultado do SAPL está vazio para todos os projetos. Os temas de projetos usam os assuntos oficiais da norma vinculada, quando houver.';
+
+  await writeCache(
+    'mvp:projetos',
+    'sapl',
+    'projetos',
+    {
+      atualizadoEm: new Date().toISOString(),
+      total: projetos.length,
+      totalTransformados,
+      totalEmTramitacao,
+      totalForaTramitacao,
+      projetos,
+      temas,
+      anos,
+      observacao,
+    },
+    TTL_SECONDS,
+  );
+  console.log(
+    `[sync] mvp projetos (${projetos.length}: ${totalTransformados} transformados, ${totalEmTramitacao} em tramitação, ${totalForaTramitacao} fora de tramitação)`,
+  );
+}
+
 let failed = false;
 
 async function step(name: string, fn: () => Promise<void>): Promise<void> {
@@ -830,6 +1167,13 @@ await step('gastos', syncGastos);
 await step('vereadores', syncVereadores);
 await step('prefeito', syncPrefeito);
 await step('licitacoes', syncLicitacoes);
+let leisContext: LeisContext | null = null;
+await step('leis', async () => {
+  leisContext = await syncLeis();
+});
+await step('projetos', async () => {
+  await syncProjetos(leisContext);
+});
 
 await Promise.allSettled([closePool(), closeRedis()]);
 process.exit(failed ? 1 : 0);

@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
@@ -20,9 +21,19 @@ import {
   formatPercent,
   normalizeText,
 } from '../lib/format';
+import {
+  buildNormaHaystack,
+  buildProjetoHaystack,
+  formatNormaTitulo,
+  formatProjetoTitle,
+  matchesLeiTokens,
+  situacaoProjetoLabel,
+  statusNormaLabel,
+  tokenizeLeiQuery,
+} from '../lib/leis';
 import { useMvp } from '../lib/mvp';
 import { usePagination } from '../lib/pagination';
-import { buildSearchPath } from '../lib/router';
+import { buildLeisPath, buildSearchPath } from '../lib/router';
 
 type SearchResult = {
   key: string;
@@ -39,9 +50,10 @@ const PORTAL_LABELS: Record<string, string> = {
   prefeitura: 'Prefeitura',
   camara: 'Câmara',
   gastos: 'Gastos',
+  leis: 'Leis',
 };
 
-const PORTAL_KEYS = ['todos', 'prefeitura', 'camara', 'gastos'] as const;
+const PORTAL_KEYS = ['todos', 'prefeitura', 'camara', 'gastos', 'leis'] as const;
 
 function excerpt(value: string, max = 180): string {
   const clean = value.replace(/\s+/g, ' ').trim();
@@ -143,12 +155,6 @@ type PortalShortcut = {
 };
 
 function BuscaPage({ query, portal }: { query: string; portal: string }) {
-  const { state: vereadoresState, retry: retryVereadores } = useMvp('vereadores');
-  const { state: prefeitoState, retry: retryPrefeito } = useMvp('prefeito');
-  const { state: anuaisState, retry: retryAnuais } = useMvp('gastos-anuais');
-  const { state: gastosState, retry: retryGastos } = useMvp('gastos');
-  const { state: licitacoesState, retry: retryLicitacoes } = useMvp('licitacoes');
-
   const activePortal = PORTAL_LABELS[portal] ? portal : 'todos';
   const includeCamara = activePortal === 'todos' || activePortal === 'camara';
   const includePrefeito = activePortal === 'todos' || activePortal === 'prefeitura';
@@ -156,12 +162,42 @@ function BuscaPage({ query, portal }: { query: string; portal: string }) {
     activePortal === 'todos' || activePortal === 'prefeitura' || activePortal === 'gastos';
   const includeLicitacoes =
     activePortal === 'todos' || activePortal === 'prefeitura' || activePortal === 'gastos';
+  const includeLeis = activePortal === 'todos' || activePortal === 'leis';
+
+  const { state: vereadoresState, retry: retryVereadores } = useMvp('vereadores');
+  const { state: prefeitoState, retry: retryPrefeito } = useMvp('prefeito');
+  const { state: anuaisState, retry: retryAnuais } = useMvp('gastos-anuais');
+  const { state: gastosState, retry: retryGastos } = useMvp('gastos');
+  const { state: licitacoesState, retry: retryLicitacoes } = useMvp('licitacoes');
+  const { state: leisState, retry: retryLeis } = useMvp('leis', {
+    enabled: includeLeis,
+  });
+  const { state: projetosState, retry: retryProjetos } = useMvp('projetos', {
+    enabled: includeLeis,
+  });
+
+  const leiIndex = useMemo(() => {
+    if (leisState.status !== 'success') return [];
+    return leisState.data.normas.map((norma) => ({
+      norma,
+      haystack: buildNormaHaystack(norma),
+    }));
+  }, [leisState]);
+
+  const projetoIndex = useMemo(() => {
+    if (projetosState.status !== 'success') return [];
+    return projetosState.data.projetos.map((projeto) => ({
+      projeto,
+      haystack: buildProjetoHaystack(projeto),
+    }));
+  }, [projetosState]);
 
   const relevantStates = [
     ...(includeCamara ? [vereadoresState] : []),
     ...(includePrefeito ? [prefeitoState] : []),
     ...(includeGastos ? [anuaisState, gastosState] : []),
     ...(includeLicitacoes ? [licitacoesState] : []),
+    ...(includeLeis ? [leisState, projetosState] : []),
   ];
 
   const loading = relevantStates.some((state) => state.status === 'loading');
@@ -173,6 +209,8 @@ function BuscaPage({ query, portal }: { query: string; portal: string }) {
     if (includeGastos && anuaisState.status === 'error') retryAnuais();
     if (includeGastos && gastosState.status === 'error') retryGastos();
     if (includeLicitacoes && licitacoesState.status === 'error') retryLicitacoes();
+    if (includeLeis && leisState.status === 'error') retryLeis();
+    if (includeLeis && projetosState.status === 'error') retryProjetos();
   };
 
   const normalizedQuery = normalizeText(query);
@@ -386,6 +424,42 @@ function BuscaPage({ query, portal }: { query: string; portal: string }) {
         }
       }
     }
+
+    if (includeLeis && normalizedQuery) {
+      const tokens = tokenizeLeiQuery(query);
+      if (leisState.status === 'success') {
+        for (const { norma, haystack } of leiIndex) {
+          if (!matchesLeiTokens(haystack, tokens)) continue;
+          results.push({
+            key: `lei-${norma.id}`,
+            group: 'Leis e normas',
+            title: formatNormaTitulo(norma),
+            description: `${statusNormaLabel(norma.status)} • ${
+              norma.temas.length > 0 ? norma.temas.join(', ') : 'Sem tema informado'
+            } • ${excerpt(norma.ementa, 180) || 'Ementa não informada no SAPL.'}`,
+            href: `#${buildLeisPath(formatNormaTitulo(norma), 'normas', norma.id)}`,
+            externalUrl: norma.textoIntegral || undefined,
+            tag: 'Leis',
+          });
+        }
+      }
+      if (projetosState.status === 'success') {
+        for (const { projeto, haystack } of projetoIndex) {
+          if (!matchesLeiTokens(haystack, tokens)) continue;
+          results.push({
+            key: `projeto-lei-${projeto.id}`,
+            group: 'Projetos apresentados',
+            title: formatProjetoTitle(projeto),
+            description: `${situacaoProjetoLabel(projeto.situacao)}${
+              projeto.norma ? ` (${projeto.norma.titulo})` : ''
+            } • ${excerpt(projeto.ementa, 180) || 'Ementa não informada no SAPL.'}`,
+            href: `#${buildLeisPath(formatProjetoTitle(projeto), 'projetos', projeto.id)}`,
+            externalUrl: projeto.textoOriginal || undefined,
+            tag: 'Leis',
+          });
+        }
+      }
+    }
   }
 
   const grouped = new Map<string, SearchResult[]>();
@@ -452,13 +526,31 @@ function BuscaPage({ query, portal }: { query: string; portal: string }) {
       href: '#/licitacoes',
     });
   }
+  if (includeLeis && leisState.status === 'success') {
+    const data = leisState.data;
+    shortcuts.push({
+      key: 'leis',
+      title: 'Leis do Município',
+      description: `${formatNumber(data.totalNormas)} leis e normas cadastradas • ${formatNumber(data.totalVigentes)} vigentes • ${formatNumber(data.totalAlteradas)} alteradas • ${formatNumber(data.totalRevogadas)} revogadas.`,
+      href: '#/leis',
+    });
+  }
+  if (includeLeis && projetosState.status === 'success') {
+    const data = projetosState.data;
+    shortcuts.push({
+      key: 'projetos-apresentados',
+      title: 'Projetos apresentados',
+      description: `${formatNumber(data.total)} projetos • ${formatNumber(data.totalTransformados)} transformados em norma • ${formatNumber(data.totalEmTramitacao)} em tramitação.`,
+      href: '#/leis?tab=projetos',
+    });
+  }
 
   return (
     <PageContainer>
       <PageHeader
         eyebrow="Busca no portal"
         title={query ? `Resultados para “${query}”` : 'Pesquisar nos dados públicos'}
-        description={`Portal selecionado: ${PORTAL_LABELS[activePortal]}. A busca consulta os dados oficiais já sincronizados da Câmara e da Prefeitura.`}
+        description={`Portal selecionado: ${PORTAL_LABELS[activePortal]}. A busca consulta os dados oficiais já sincronizados da Câmara, da Prefeitura e das leis municipais.`}
       />
 
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 3 }}>
@@ -534,7 +626,7 @@ function BuscaPage({ query, portal }: { query: string; portal: string }) {
                 </Typography>
                 <Typography component="p" sx={{ m: 0, color: 'var(--surface-muted)', fontSize: '0.9rem', lineHeight: 1.6 }}>
                   Selecione uma seção ou digite um termo na barra de busca do topo
-                  para procurar por vereadores, projetos de lei, gastos,
+                  para procurar por vereadores, leis e projetos de lei, gastos,
                   comprovantes, licitações ou contratos.
                 </Typography>
               </Surface>

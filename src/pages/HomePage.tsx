@@ -5,6 +5,7 @@ import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import CampaignIcon from '@mui/icons-material/Campaign';
 import GavelIcon from '@mui/icons-material/Gavel';
 import GroupsIcon from '@mui/icons-material/Groups';
+import MenuBookIcon from '@mui/icons-material/MenuBook';
 import PaidIcon from '@mui/icons-material/Paid';
 import {
   ExternalLink,
@@ -106,9 +107,10 @@ function HomePage() {
               maxWidth: 720,
             }}
           >
-            Vereadores, Prefeitura, gastos com comprovantes, licitações e
-            contratos reunidos a partir das APIs públicas da Câmara Municipal e
-            do Portal da Transparência de Santarém.
+            Vereadores, leis e projetos do Município, Prefeitura, gastos com
+            comprovantes, licitações e contratos reunidos a partir das APIs
+            públicas da Câmara Municipal e do Portal da Transparência de
+            Santarém.
           </Typography>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, mt: 3 }}>
             <Button
@@ -226,6 +228,28 @@ function HomePage() {
                 sx={{ textTransform: 'none', fontWeight: 800 }}
               >
                 Abrir Câmara
+              </Button>
+            </Box>
+          </Surface>
+
+          <Surface component="article" sx={MODULE_CARD_SX}>
+            <MenuBookIcon sx={{ fontSize: 34, color: 'var(--brand-blue, #0b5597)' }} />
+            <Typography component="h3" sx={{ m: 0, fontSize: '1.2rem', fontWeight: 800 }}>
+              Leis do Município
+            </Typography>
+            <Typography component="p" sx={{ m: 0, color: 'var(--surface-muted)', lineHeight: 1.6 }}>
+              Dossiê das leis e normas municipais e dos projetos apresentados,
+              com busca por nome, número ou sigla, filtros por tema, ano, tipo e
+              situação, e links para os textos oficiais do SAPL.
+            </Typography>
+            <Box sx={{ mt: 'auto', pt: 1 }}>
+              <Button
+                component="a"
+                href="#/leis"
+                endIcon={<ArrowForwardIcon />}
+                sx={{ textTransform: 'none', fontWeight: 800 }}
+              >
+                Abrir Leis do Município
               </Button>
             </Box>
           </Surface>

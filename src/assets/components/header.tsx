@@ -30,6 +30,7 @@ type NavItem = { label: string; href: string };
 const NAV_ITEMS: readonly NavItem[] = [
   { label: 'Início', href: '#/' },
   { label: 'Câmara', href: '#/camara' },
+  { label: 'Leis', href: '#/leis' },
   { label: 'Prefeito', href: '#/prefeito' },
   { label: 'Gastos', href: '#/gastos' },
   { label: 'Licitações', href: '#/licitacoes' },
@@ -46,6 +47,11 @@ const SITE_MAP_ITEMS: ReadonlyArray<{ label: string; href: string; description: 
     label: 'Câmara e vereadores',
     href: '#/camara',
     description: 'Presenças, faltas, votações, projetos de lei e leis orgânicas por vereador.',
+  },
+  {
+    label: 'Leis do Município',
+    href: '#/leis',
+    description: 'Dossiê de leis e normas municipais e projetos apresentados, com busca, temas e anos.',
   },
   {
     label: 'Prefeito e autoridades',
@@ -65,7 +71,7 @@ const SITE_MAP_ITEMS: ReadonlyArray<{ label: string; href: string; description: 
   {
     label: 'Busca no portal',
     href: '#/buscar',
-    description: 'Pesquisa integrada nos dados da Câmara e da Prefeitura.',
+    description: 'Pesquisa integrada nos dados da Câmara, da Prefeitura e das leis municipais.',
   },
   {
     label: 'Sobre o projeto',
@@ -75,7 +81,7 @@ const SITE_MAP_ITEMS: ReadonlyArray<{ label: string; href: string; description: 
 ];
 
 const PREFS_KEY = 'sua-santarem:preferencias';
-const SEARCH_PORTALS = ['todos', 'prefeitura', 'camara', 'gastos'] as const;
+const SEARCH_PORTALS = ['todos', 'prefeitura', 'camara', 'gastos', 'leis'] as const;
 
 type AccessibilityPrefs = {
   dark: boolean;
@@ -512,6 +518,7 @@ function SearchBar({ route }: { route?: AppRoute }) {
           <option value="prefeitura">Prefeitura</option>
           <option value="camara">Câmara</option>
           <option value="gastos">Gastos</option>
+          <option value="leis">Leis</option>
         </Box>
       </Box>
 
@@ -529,7 +536,7 @@ function SearchBar({ route }: { route?: AppRoute }) {
           name="q"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="O que você procura? Ex.: gastos, licitação ou vereador"
+          placeholder="O que você procura? Ex.: Lei 23.130, PLO 1615/2026, gastos ou vereador"
           slotProps={{ input: { 'aria-label': 'Buscar no portal' } }}
           sx={{
             fontSize: { xs: '0.92rem', sm: '1rem' },

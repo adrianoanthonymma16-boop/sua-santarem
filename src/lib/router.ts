@@ -40,3 +40,15 @@ export function buildSearchPath(query: string, portal: string): string {
   const suffix = params.toString();
   return suffix ? `/buscar?${suffix}` : '/buscar';
 }
+
+export function buildLeisPath(
+  query: string,
+  tab: 'normas' | 'projetos' = 'normas',
+  id?: number | null,
+): string {
+  const params = new URLSearchParams();
+  params.set('tab', tab);
+  if (query.trim()) params.set('q', query.trim());
+  if (id != null && Number.isFinite(id) && id > 0) params.set('id', String(id));
+  return `/leis?${params.toString()}`;
+}

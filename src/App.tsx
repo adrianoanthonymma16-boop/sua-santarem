@@ -8,6 +8,7 @@ import BuscaPage from './pages/BuscaPage';
 import CamaraPage from './pages/CamaraPage';
 import GastosPage from './pages/GastosPage';
 import HomePage from './pages/HomePage';
+import LeisPage from './pages/LeisPage';
 import LicitacoesPage from './pages/LicitacoesPage';
 import PrefeitoPage from './pages/PrefeitoPage';
 import SobrePage from './pages/SobrePage';
@@ -26,6 +27,15 @@ function renderRoute(route: AppRoute) {
       return <GastosPage />;
     case 'licitacoes':
       return <LicitacoesPage />;
+    case 'leis':
+      return (
+        <LeisPage
+          key={route.query.toString()}
+          initialQuery={route.query.get('q') ?? ''}
+          initialTab={route.query.get('tab')}
+          initialId={route.query.get('id')}
+        />
+      );
     case 'buscar':
       return (
         <BuscaPage

@@ -5,7 +5,9 @@ export type MvpEndpoint =
   | 'prefeito'
   | 'gastos'
   | 'gastos-anuais'
-  | 'licitacoes';
+  | 'licitacoes'
+  | 'leis'
+  | 'projetos';
 
 export type NormaOrganica = {
   id: number;
@@ -205,12 +207,89 @@ export type LicitacoesSnapshot = {
   fonte: string;
 };
 
+export type StatusNorma = 'vigente' | 'alterada' | 'revogada';
+
+export type NormaRevogadora = {
+  id: number;
+  titulo: string;
+  data: string;
+  textoIntegral: string;
+};
+
+export type NormaMunicipal = {
+  id: number;
+  tipoId: number;
+  tipo: string;
+  numero: string;
+  ano: number;
+  data: string;
+  ementa: string;
+  textoIntegral: string;
+  temas: string[];
+  materiaId?: number | null;
+  status: StatusNorma;
+  revogadaPor?: NormaRevogadora[];
+};
+
+export type LeisSnapshot = {
+  atualizadoEm: string;
+  totalNormas: number;
+  totalVigentes: number;
+  totalAlteradas: number;
+  totalRevogadas: number;
+  normas: NormaMunicipal[];
+  temas: string[];
+  anos: number[];
+  observacao: string;
+};
+
+export type SituacaoProjeto = 'transformado' | 'tramitando' | 'encerrado';
+
+export type NormaVinculadaProjeto = {
+  id: number;
+  tipoId: number;
+  titulo: string;
+  data: string;
+  textoIntegral: string;
+  status: StatusNorma;
+};
+
+export type ProjetoApresentado = {
+  id: number;
+  tipoId: number;
+  tipo: string;
+  numero: number;
+  ano: number;
+  data: string;
+  ementa: string;
+  textoOriginal: string;
+  emTramitacao: boolean;
+  situacao: SituacaoProjeto;
+  observacao: string;
+  temas: string[];
+  norma: NormaVinculadaProjeto | null;
+};
+
+export type ProjetosSnapshot = {
+  atualizadoEm: string;
+  total: number;
+  totalTransformados: number;
+  totalEmTramitacao: number;
+  totalForaTramitacao: number;
+  projetos: ProjetoApresentado[];
+  temas: string[];
+  anos: number[];
+  observacao: string;
+};
+
 export type SnapshotMap = {
   vereadores: VereadoresSnapshot;
   prefeito: PrefeitoSnapshot;
   gastos: GastosSnapshot;
   'gastos-anuais': GastosAnuaisSnapshot;
   licitacoes: LicitacoesSnapshot;
+  leis: LeisSnapshot;
+  projetos: ProjetosSnapshot;
 };
 
 export type AsyncState<T> =
@@ -220,16 +299,20 @@ export type AsyncState<T> =
 
 export function useMvp<K extends MvpEndpoint>(
   endpoint: K,
+  options?: { enabled?: boolean },
 ): {
   state: AsyncState<SnapshotMap[K]>;
   retry: () => void;
 } {
+  const enabled = options?.enabled ?? true;
   const [state, setState] = useState<AsyncState<SnapshotMap[K]>>({
     status: 'loading',
   });
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (!enabled) return;
+
     const controller = new AbortController();
     let active = true;
 
@@ -273,7 +356,7 @@ export function useMvp<K extends MvpEndpoint>(
       active = false;
       controller.abort();
     };
-  }, [endpoint, attempt]);
+  }, [endpoint, attempt, enabled]);
 
   const retry = useCallback(() => {
     setState({ status: 'loading' });

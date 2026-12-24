@@ -12,6 +12,8 @@ const SNAPSHOT_KEYS: Record<string, string> = {
   licitacoes: 'mvp:licitacoes',
   'gastos-anuais': 'mvp:gastos-anuais',
   prefeito: 'mvp:prefeito',
+  leis: 'mvp:leis',
+  projetos: 'mvp:projetos',
 };
 
 function jsonResult(
