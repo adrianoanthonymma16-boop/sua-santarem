@@ -7,6 +7,17 @@ export type MvpEndpoint =
   | 'gastos-anuais'
   | 'licitacoes';
 
+export type NormaOrganica = {
+  id: number;
+  tipo: string;
+  numero: string;
+  ano: number;
+  data: string;
+  ementa: string;
+  textoIntegral: string;
+  materiaId?: number | null;
+};
+
 export type ProjetoLei = {
   id: number;
   numero: number;
@@ -14,6 +25,7 @@ export type ProjetoLei = {
   tipo: string;
   ementa: string;
   dataApresentacao: string;
+  norma?: NormaOrganica | null;
 };
 
 export type VotoRecente = {
@@ -33,6 +45,7 @@ export type Vereador = {
   id: number;
   nome: string;
   nomeCompleto: string;
+  foto?: string;
   email: string;
   telefone: string;
   profissao: string;
@@ -59,6 +72,8 @@ export type VereadoresSnapshot = {
   legislatura: string;
   total: number;
   vereadores: Vereador[];
+  normasOrganicas?: NormaOrganica[];
+  normasOrganicasTotal?: number;
 };
 
 export type AutoridadeDocumento = {

@@ -49,6 +49,18 @@ const asNumber = (value: unknown): number => {
   const n = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(n) ? n : 0;
 };
+const toHttps = (value: string): string => value.replace(/^http:\/\//i, 'https://');
+
+type NormaOrganica = {
+  id: number;
+  tipo: string;
+  numero: string;
+  ano: number;
+  data: string;
+  ementa: string;
+  textoIntegral: string;
+  materiaId: number | null;
+};
 
 function parseMoney(value: unknown): number {
   if (typeof value === 'number') return value;
@@ -216,6 +228,39 @@ async function syncVereadores(): Promise<void> {
     if (data.results.length < 100) break;
   }
 
+  const organicNormTypes = [
+    { id: 3, label: 'Lei Orgânica' },
+    { id: 4, label: 'Emenda à Lei Orgânica' },
+  ];
+  const organicNormPages = await Promise.all(
+    organicNormTypes.map((type) =>
+      saplAll('norma/normajuridica/', { tipo: type.id })
+        .then((page) => ({ type, page }))
+        .catch(() => ({ type, page: { results: [], total: 0 } })),
+    ),
+  );
+  const normasOrganicas: NormaOrganica[] = organicNormPages
+    .flatMap(({ type, page }) =>
+      page.results.map((norm) => ({
+        id: asNumber(norm.id),
+        tipo: type.label,
+        numero: asString(norm.numero),
+        ano: asNumber(norm.ano),
+        data: asString(norm.data),
+        ementa: asString(norm.ementa),
+        textoIntegral: toHttps(asString(norm.texto_integral)),
+        materiaId: norm.materia == null ? null : asNumber(norm.materia),
+      })),
+    )
+    .filter((norm) => norm.id > 0);
+  const normaByMateria = new Map<number, NormaOrganica>();
+  for (const norma of normasOrganicas) {
+    if (norma.materiaId) normaByMateria.set(norma.materiaId, norma);
+  }
+  normasOrganicas.sort(
+    (a, b) => b.data.localeCompare(a.data) || b.ano - a.ano || b.id - a.id,
+  );
+
   const vereadores = await mapLimit(current, 4, async (mandate) => {
     const id = asNumber(mandate.parlamentar);
     const person = parliamentarians.get(id) ?? {};
@@ -258,6 +303,7 @@ async function syncVereadores(): Promise<void> {
           tipo: type.label,
           ementa: asString(bill.ementa),
           dataApresentacao: asString(bill.data_apresentacao),
+          norma: normaByMateria.get(asNumber(bill.id)) ?? null,
         })),
       )
       .filter((bill) =>
@@ -296,6 +342,7 @@ async function syncVereadores(): Promise<void> {
       id,
       nome: asString(person.nome_parlamentar) || asString(mandate.__str__).replace(/ 20ª.*$/, ''),
       nomeCompleto: asString(person.nome_completo),
+      foto: toHttps(asString(person.fotografia)),
       email: asString(person.email),
       telefone: asString(person.telefone),
       profissao: asString(person.profissao),
@@ -325,10 +372,14 @@ async function syncVereadores(): Promise<void> {
       legislatura: '20ª (2025 - 2028)',
       total: vereadores.length,
       vereadores,
+      normasOrganicas,
+      normasOrganicasTotal: normasOrganicas.length,
     },
     TTL_SECONDS,
   );
-  console.log(`[sync] mvp vereadores (${vereadores.length})`);
+  console.log(
+    `[sync] mvp vereadores (${vereadores.length}, ${normasOrganicas.length} normas organicas)`,
+  );
 }
 
 async function syncPrefeito(): Promise<void> {

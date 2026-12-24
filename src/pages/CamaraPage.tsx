@@ -10,6 +10,7 @@ import EventBusyIcon from '@mui/icons-material/EventBusy';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
 import HowToVoteIcon from '@mui/icons-material/HowToVote';
 import DescriptionIcon from '@mui/icons-material/Description';
+import PersonIcon from '@mui/icons-material/Person';
 import {
   EmptyState,
   ErrorState,
@@ -33,6 +34,7 @@ import { usePagination } from '../lib/pagination';
 import {
   useMvp,
   type AusenciaRecente,
+  type NormaOrganica,
   type ProjetoLei,
   type Vereador,
   type VotoRecente,
@@ -90,7 +92,9 @@ type DetailTab = 'faltas' | 'votacoes' | 'projetos' | 'leis-organicas';
 type DetailItem =
   | { kind: 'falta'; key: string; data: AusenciaRecente }
   | { kind: 'voto'; key: string; data: VotoRecente }
-  | { kind: 'projeto'; key: string; data: ProjetoLei };
+  | { kind: 'projeto'; key: string; data: ProjetoLei }
+  | { kind: 'pelo'; key: string; data: ProjetoLei }
+  | { kind: 'norma'; key: string; data: NormaOrganica };
 
 function voteTone(vote: string): 'positive' | 'negative' | 'neutral' | 'info' {
   const normalized = normalizeText(vote);
@@ -153,7 +157,69 @@ function FilterSelect({
   );
 }
 
-function VereadorDetail({ vereador }: { vereador: Vereador }) {
+function VereadorPhoto({
+  vereador,
+  variant,
+}: {
+  vereador: Vereador;
+  variant: 'card' | 'detail';
+}) {
+  const [failed, setFailed] = useState(false);
+  const src = vereador.foto?.trim();
+  const isDetail = variant === 'detail';
+  const width = isDetail ? 132 : 68;
+  const height = isDetail ? 168 : 86;
+
+  if (!src || failed) {
+    return (
+      <Box
+        aria-hidden="true"
+        sx={{
+          width,
+          height,
+          flexShrink: 0,
+          display: 'grid',
+          placeItems: 'center',
+          borderRadius: 2,
+          border: '1px solid var(--surface-border)',
+          bgcolor: 'var(--page-bg)',
+          color: 'var(--surface-muted)',
+        }}
+      >
+        <PersonIcon sx={{ fontSize: isDetail ? 56 : 32 }} />
+      </Box>
+    );
+  }
+
+  return (
+    <Box
+      component="img"
+      src={src}
+      alt={`Foto oficial de ${vereador.nome}`}
+      loading={isDetail ? 'eager' : 'lazy'}
+      decoding="async"
+      onError={() => setFailed(true)}
+      sx={{
+        width,
+        height,
+        flexShrink: 0,
+        objectFit: 'cover',
+        objectPosition: 'center top',
+        borderRadius: 2,
+        border: '1px solid var(--surface-border)',
+        bgcolor: 'var(--page-bg)',
+      }}
+    />
+  );
+}
+
+function VereadorDetail({
+  vereador,
+  normasOrganicas,
+}: {
+  vereador: Vereador;
+  normasOrganicas: NormaOrganica[];
+}) {
   const [tab, setTab] = useState<DetailTab>('faltas');
   const [yearFilter, setYearFilter] = useState('todos');
   const [monthFilter, setMonthFilter] = useState('todos');
@@ -170,6 +236,10 @@ function VereadorDetail({ vereador }: { vereador: Vereador }) {
   const leisOrganicas = useMemo(
     () => vereador.leisOrganicas ?? [],
     [vereador],
+  );
+  const normas = useMemo(
+    () => normasOrganicas ?? [],
+    [normasOrganicas],
   );
 
   const voteEntries = Object.entries(vereador.votosPorTipo ?? {}).sort(
@@ -191,11 +261,23 @@ function VereadorDetail({ vereador }: { vereador: Vereador }) {
         if (part.year) years.add(part.year);
         if (part.month) months.add(part.month);
       }
-    } else {
-      const source = tab === 'projetos' ? projetos : leisOrganicas;
-      for (const project of source) {
+    } else if (tab === 'projetos') {
+      for (const project of projetos) {
         const part = dateParts(project.dataApresentacao);
         const year = part.year ?? (project.ano || null);
+        if (year) years.add(year);
+        if (part.month) months.add(part.month);
+      }
+    } else {
+      for (const project of leisOrganicas) {
+        const part = dateParts(project.dataApresentacao);
+        const year = part.year ?? (project.ano || null);
+        if (year) years.add(year);
+        if (part.month) months.add(part.month);
+      }
+      for (const norma of normas) {
+        const part = dateParts(norma.data);
+        const year = part.year ?? (norma.ano || null);
         if (year) years.add(year);
         if (part.month) months.add(part.month);
       }
@@ -204,7 +286,7 @@ function VereadorDetail({ vereador }: { vereador: Vereador }) {
       yearOptions: [...years].sort((a, b) => b - a),
       monthOptions: [...months].sort((a, b) => a - b),
     };
-  }, [tab, ausencias, votos, projetos, leisOrganicas]);
+  }, [tab, ausencias, votos, projetos, leisOrganicas, normas]);
 
   const effectiveYear =
     yearFilter !== 'todos' && yearOptions.includes(Number(yearFilter))
@@ -249,13 +331,25 @@ function VereadorDetail({ vereador }: { vereador: Vereador }) {
         data: project,
       }));
   } else {
-    items = leisOrganicas
+    const peloItems: DetailItem[] = leisOrganicas
       .filter((project) => matchesPeriod(project.dataApresentacao, project.ano))
       .map((project) => ({
-        kind: 'projeto' as const,
+        kind: 'pelo' as const,
         key: `pelo-${project.id}`,
         data: project,
       }));
+    const normaItems: DetailItem[] = normas
+      .filter((norma) => matchesPeriod(norma.data, norma.ano))
+      .map((norma) => ({
+        kind: 'norma' as const,
+        key: `norma-${norma.id}`,
+        data: norma,
+      }));
+    items = [...peloItems, ...normaItems].sort((a, b) => {
+      const dateA = a.kind === 'norma' ? a.data.data : a.kind === 'pelo' ? a.data.dataApresentacao : '';
+      const dateB = b.kind === 'norma' ? b.data.data : b.kind === 'pelo' ? b.data.dataApresentacao : '';
+      return dateB.localeCompare(dateA);
+    });
   }
 
   const pagination = usePagination(
@@ -268,7 +362,8 @@ function VereadorDetail({ vereador }: { vereador: Vereador }) {
     faltas: vereador.ausenciasTotal,
     votacoes: vereador.votosTotal,
     projetos: vereador.projetosTotal,
-    'leis-organicas': vereador.leisOrganicasTotal ?? leisOrganicas.length,
+    'leis-organicas':
+      (vereador.leisOrganicasTotal ?? leisOrganicas.length) + normas.length,
   };
 
   const filterActive = yearFilter !== 'todos' || monthFilter !== 'todos';
@@ -284,7 +379,7 @@ function VereadorDetail({ vereador }: { vereador: Vereador }) {
         ? 'Nenhuma votação nominal registrada para este vereador.'
         : tab === 'projetos'
           ? 'Nenhum projeto de lei de autoria deste vereador foi encontrado no mandato atual.'
-          : 'Nenhum Projeto de Emenda à Lei Orgânica (PELO) de autoria deste vereador foi encontrado no mandato atual.';
+          : 'Nenhuma Lei Orgânica, emenda ou Projeto de Emenda à Lei Orgânica (PELO) foi encontrado.';
 
   const tabSubtitle: Record<DetailTab, string> = {
     faltas: 'Justificativas de ausência protocoladas, ordenadas por data.',
@@ -292,7 +387,7 @@ function VereadorDetail({ vereador }: { vereador: Vereador }) {
     projetos:
       'Projetos de Lei Ordinária e Complementar de autoria do vereador no mandato atual.',
     'leis-organicas':
-      'Projetos de Emenda à Lei Orgânica (PELO). O SAPL não possui um tipo separado de Lei Orgânica sancionada na lista consultada.',
+      'Lei Orgânica municipal, emendas promulgadas e Projetos de Emenda à Lei Orgânica (PELO) de autoria do vereador, conforme normas e matérias do SAPL.',
   };
 
   return (
@@ -417,7 +512,7 @@ function VereadorDetail({ vereador }: { vereador: Vereador }) {
                     ? 'Votos registrados'
                     : tab === 'projetos'
                       ? 'Projetos de lei apresentados'
-                      : 'Leis Orgânicas — Projetos de Emenda (PELO)'
+                      : 'Leis Orgânicas e Emendas'
               }
               subtitle={tabSubtitle[tab]}
             />
@@ -597,6 +692,107 @@ function VereadorDetail({ vereador }: { vereador: Vereador }) {
                       );
                     }
 
+                    if (item.kind === 'pelo') {
+                      const project = item.data;
+                      return (
+                        <Box
+                          component="li"
+                          key={item.key}
+                          sx={{
+                            border: '1px solid var(--surface-border)',
+                            borderRadius: 2,
+                            p: 1.75,
+                            bgcolor: 'var(--page-bg)',
+                          }}
+                        >
+                          <Box
+                            sx={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: 1,
+                              flexWrap: 'wrap',
+                              mb: 0.75,
+                            }}
+                          >
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                              <Pill tone="info">PELO • autoria deste vereador</Pill>
+                              <Typography component="p" sx={{ m: 0, fontWeight: 800 }}>
+                                {project.tipo} nº {project.numero}/{project.ano}
+                              </Typography>
+                            </Box>
+                            <Typography component="span" sx={{ color: 'var(--surface-muted)', fontSize: '0.82rem' }}>
+                              {formatDate(project.dataApresentacao)}
+                            </Typography>
+                          </Box>
+                          <Typography
+                            component="p"
+                            sx={{ m: 0, fontSize: '0.9rem', lineHeight: 1.6, whiteSpace: 'pre-line' }}
+                          >
+                            {project.ementa || 'Ementa não informada pela Câmara.'}
+                          </Typography>
+                          {project.norma?.textoIntegral && (
+                            <Box sx={{ mt: 1 }}>
+                              <ExternalLink href={project.norma.textoIntegral}>
+                                Promulgada como {project.norma.tipo} nº {project.norma.numero}/
+                                {project.norma.ano} — abrir PDF
+                              </ExternalLink>
+                            </Box>
+                          )}
+                        </Box>
+                      );
+                    }
+
+                    if (item.kind === 'norma') {
+                      const norma = item.data;
+                      const isLeiOrganica = norma.tipo === 'Lei Orgânica';
+                      return (
+                        <Box
+                          component="li"
+                          key={item.key}
+                          sx={{
+                            border: '1px solid var(--surface-border)',
+                            borderRadius: 2,
+                            p: 1.75,
+                          }}
+                        >
+                          <Box
+                            sx={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: 1,
+                              flexWrap: 'wrap',
+                              mb: 0.75,
+                            }}
+                          >
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                              <Pill tone={isLeiOrganica ? 'positive' : 'info'}>{norma.tipo}</Pill>
+                              <Typography component="p" sx={{ m: 0, fontWeight: 800 }}>
+                                {norma.tipo} nº {norma.numero}/{norma.ano}
+                              </Typography>
+                            </Box>
+                            <Typography component="span" sx={{ color: 'var(--surface-muted)', fontSize: '0.82rem' }}>
+                              {formatDate(norma.data)}
+                            </Typography>
+                          </Box>
+                          <Typography
+                            component="p"
+                            sx={{ m: 0, fontSize: '0.9rem', lineHeight: 1.6, whiteSpace: 'pre-line' }}
+                          >
+                            {norma.ementa || 'Ementa não informada pela Câmara.'}
+                          </Typography>
+                          {norma.textoIntegral && (
+                            <Box sx={{ mt: 1 }}>
+                              <ExternalLink href={norma.textoIntegral}>
+                                Abrir texto oficial (PDF)
+                              </ExternalLink>
+                            </Box>
+                          )}
+                        </Box>
+                      );
+                    }
+
                     const project = item.data;
                     return (
                       <Box
@@ -662,15 +858,23 @@ function VereadorDetail({ vereador }: { vereador: Vereador }) {
                   lineHeight: 1.55,
                 }}
               >
-                A consulta usa o tipo de matéria &ldquo;Projeto de Emenda à Lei
-                Orgânica&rdquo; (PELO) registrado na API do SAPL, que não
-                disponibiliza um tipo autônomo de Lei Orgânica sancionada.
+                A lista reúne as normas jurídicas do SAPL — a Lei Orgânica
+                municipal e as Emendas promulgadas — e os Projetos de Emenda à
+                Lei Orgânica (PELO) de autoria deste vereador. Quando um PELO já
+                foi promulgado, o vínculo com a emenda correspondente é exibido
+                no próprio registro.
               </Typography>
             )}
           </Box>
         </Surface>
 
         <Surface component="aside" aria-label="Dados de contato e mandato">
+          <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.75, mb: 2 }}>
+            <VereadorPhoto vereador={vereador} variant="detail" />
+            <Typography component="span" sx={{ color: 'var(--surface-muted)', fontSize: '0.74rem', textAlign: 'center' }}>
+              Foto oficial — SAPL da Câmara Municipal
+            </Typography>
+          </Box>
           <Typography component="h2" sx={{ m: 0, mb: 1.5, fontSize: '1.1rem', fontWeight: 800 }}>
             Contato e mandato
           </Typography>
@@ -792,7 +996,10 @@ function CamaraPage({ id }: { id?: string }) {
     }
     return (
       <PageContainer>
-        <VereadorDetail vereador={vereador} />
+        <VereadorDetail
+          vereador={vereador}
+          normasOrganicas={state.data.normasOrganicas ?? []}
+        />
       </PageContainer>
     );
   }
@@ -910,15 +1117,18 @@ function CamaraPage({ id }: { id?: string }) {
                         '&:hover .vereador-card-cta': { textDecoration: 'underline' },
                       }}
                     >
-                      <Box sx={{ minWidth: 0 }}>
-                        <Typography component="h3" sx={{ m: 0, fontSize: '1.08rem', fontWeight: 800 }}>
-                          {vereador.nome}
-                        </Typography>
-                        {vereador.nomeCompleto && vereador.nomeCompleto !== vereador.nome && (
-                          <Typography component="p" sx={{ m: 0, mt: 0.25, color: 'var(--surface-muted)', fontSize: '0.84rem' }}>
-                            {vereador.nomeCompleto}
+                      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.5, minWidth: 0 }}>
+                        <VereadorPhoto vereador={vereador} variant="card" />
+                        <Box sx={{ minWidth: 0, flex: 1 }}>
+                          <Typography component="h3" sx={{ m: 0, fontSize: '1.08rem', fontWeight: 800 }}>
+                            {vereador.nome}
                           </Typography>
-                        )}
+                          {vereador.nomeCompleto && vereador.nomeCompleto !== vereador.nome && (
+                            <Typography component="p" sx={{ m: 0, mt: 0.25, color: 'var(--surface-muted)', fontSize: '0.84rem' }}>
+                              {vereador.nomeCompleto}
+                            </Typography>
+                          )}
+                        </Box>
                       </Box>
                       <Box
                         component="dl"

@@ -4,7 +4,7 @@ Portal público de transparência de Santarém (PA) que reúne dados oficiais da
 
 ## O que o portal oferece
 
-- **Câmara / Vereadores**: grade paginada da legislatura atual; no perfil de cada vereador, abas de faltas com justificativas, votações nominais, projetos de lei e leis orgânicas, com filtro por ano e mês (mês exibido apenas quando o registro tem data completa) e paginação em todas as listas.
+- **Câmara / Vereadores**: grade paginada da legislatura atual com a foto oficial de cada vereador (campo `fotografia` do SAPL); no perfil de cada vereador, abas de faltas com justificativas, votações nominais, projetos de lei e leis orgânicas, com filtro por ano e mês (mês exibido apenas quando o registro tem data completa) e paginação em todas as listas. A aba de Leis Orgânicas reúne a Lei Orgânica municipal, as Emendas promulgadas (normas jurídicas do SAPL) e os PELO de autoria do vereador, com link para o PDF oficial e vínculo entre PELO e emenda quando aplicável.
 - **Prefeito e autoridades**: documentos oficiais da estrutura organizacional e status real da agenda do prefeito na API da Prefeitura.
 - **Gastos**: estimativa anual (pago, empenhado, liquidado e dotação), diferença entre exercícios, comparação mês a mês, unidades orçamentárias paginadas e comprovantes de pagamento em PDF com busca e paginação.
 - **Licitações e contratos**: processos licitatórios, anexos, contratos, valores, favorecidos e links para os PDFs oficiais, com busca e paginação.
@@ -65,7 +65,7 @@ npm run sync         # sincronização manual (respeita os limites por minuto)
 ## Endpoints
 
 - `GET /api/health` — verifica conexão com o PostgreSQL.
-- `GET /api/mvp/vereadores` — legislatura, total e dados por vereador, incluindo listas completas de faltas, votações, projetos e PELO (`leisOrganicas`).
+- `GET /api/mvp/vereadores` — legislatura, total e dados por vereador (incluindo `foto`, faltas, votações, projetos e PELO `leisOrganicas`) e a lista `normasOrganicas` com a Lei Orgânica e as Emendas promulgadas.
 - `GET /api/mvp/prefeito` — autoridades e status da agenda.
 - `GET /api/mvp/gastos` — resumo do mês, unidades (15) e comprovantes com unidade de origem (`unidadeId`, `unidadeName`).
 - `GET /api/mvp/gastos-anuais` — totais anuais, diferenças e meses.
@@ -78,6 +78,6 @@ Respostas dos snapshots incluem `x-cache: HIT` e `x-cache-source: redis|postgres
 
 - O endpoint oficial de agenda do prefeito retorna 404 na API do Portal da Transparência. A página do Prefeito registra essa indisponibilidade e não exibe compromissos estimados.
 - Os comprovantes são as ordens de pagamento em PDF localizadas nas cinco unidades com maior volume de pagamento do mês (até 8 empenhos por unidade, limite de 60 comprovantes). Nem todo empenho possui ordem de pagamento disponível na API; apenas os documentos existentes são exibidos.
-- A aba de Leis Orgânicas consulta o tipo de matéria "Projeto de Emenda à Lei Orgânica" (PELO) do SAPL. A API não possui um tipo autônomo de Lei Orgânica sancionada, então o portal exibe apenas os projetos protocolados desse tipo e informa essa limitação.
+- A aba de Leis Orgânicas combina as normas jurídicas do SAPL (tipos 3 — Lei Orgânica — e 4 — Emenda à Lei Orgânica) com os Projetos de Emenda à Lei Orgânica (PELO) de autoria de cada vereador. A Lei Orgânica de 1990 aparece compilada até a Emenda nº 33/2025; as autoriais de emendas antigas não estão associadas a parlamentares na API, por isso somente os PELO do mandato atual são atribuídos nominalmente.
 - O ano corrente é marcado como parcial; as diferenças comparam os totais já publicados, sem projeção.
 - O servidor local lê as variáveis de `.env.local`; o workflow do GitHub Actions usa apenas os secrets configurados no repositório.

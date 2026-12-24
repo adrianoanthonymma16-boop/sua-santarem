@@ -132,11 +132,12 @@ function SobrePage() {
             >
               <Pill tone="neutral">Leis Orgânicas</Pill>
               <Typography component="p" sx={{ m: 0, flex: '1 1 320px', lineHeight: 1.6 }}>
-                A aba de Leis Orgânicas consulta o tipo de matéria
-                &ldquo;Projeto de Emenda à Lei Orgânica&rdquo; (PELO) do SAPL.
-                A API consultada não oferece um tipo autônomo de Lei Orgânica
-                sancionada, por isso o portal exibe apenas os projetos
-                protocolados desse tipo.
+                A aba de Leis Orgânicas reúne as normas jurídicas do SAPL — a
+                Lei Orgânica municipal e as Emendas promulgadas — e os Projetos
+                de Emenda à Lei Orgânica (PELO) de autoria de cada vereador.
+                Quando um PELO já foi promulgado, o portal exibe o vínculo com a
+                emenda correspondente. As fotos dos vereadores são as imagens
+                oficiais cadastradas no SAPL.
               </Typography>
             </Box>
             <Box

@@ -223,6 +223,28 @@ function BuscaPage({ query, portal }: { query: string; portal: string }) {
           }
         }
       }
+      for (const norma of vereadoresState.data.normasOrganicas ?? []) {
+        if (
+          matches(
+            norma.tipo,
+            norma.numero,
+            norma.ano,
+            norma.ementa,
+            'lei orgânica',
+            'emenda',
+          )
+        ) {
+          results.push({
+            key: `norma-organica-${norma.id}`,
+            group: 'Leis Orgânicas e Emendas',
+            title: `${norma.tipo} nº ${norma.numero}/${norma.ano}`,
+            description: excerpt(norma.ementa, 200) || 'Ementa não informada pela Câmara.',
+            href: '#/camara',
+            externalUrl: norma.textoIntegral || undefined,
+            tag: 'Câmara',
+          });
+        }
+      }
     }
 
     if (includePrefeito && prefeitoState.status === 'success') {
@@ -378,10 +400,11 @@ function BuscaPage({ query, portal }: { query: string; portal: string }) {
     const data = vereadoresState.data;
     const projetos = data.vereadores.reduce((sum, item) => sum + item.projetosTotal, 0);
     const votos = data.vereadores.reduce((sum, item) => sum + item.votosTotal, 0);
+    const normas = data.normasOrganicas?.length ?? 0;
     shortcuts.push({
       key: 'camara',
       title: 'Câmara Municipal e vereadores',
-      description: `${formatNumber(data.total)} vereadores • ${formatNumber(projetos)} projetos de lei • ${formatNumber(votos)} votos registrados.`,
+      description: `${formatNumber(data.total)} vereadores • ${formatNumber(projetos)} projetos de lei • ${formatNumber(votos)} votos registrados${normas ? ` • ${formatNumber(normas)} normas orgânicas` : ''}.`,
       href: '#/camara',
     });
   }
