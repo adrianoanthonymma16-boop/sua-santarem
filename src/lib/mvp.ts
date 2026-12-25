@@ -44,12 +44,14 @@ export type ProjetoLei = {
 };
 
 export type MetricasVereador = {
-  faltas: number;
+  faltasJustificadas: number;
+  faltasInjustificadas: number;
   projetosApresentados: number;
   projetosAprovados: number;
   projetosNaoAprovados: number;
   votacoes: number;
-  pontosFaltas: number;
+  pontosFaltasJustificadas: number;
+  pontosFaltasInjustificadas: number;
   pontosProjetos: number;
   pontosAprovados: number;
   pontosVotacoes: number;
@@ -57,7 +59,8 @@ export type MetricasVereador = {
 };
 
 export type RankingPesos = {
-  falta: number;
+  faltaInjustificada: number;
+  faltaJustificada: number;
   projetoApresentado: number;
   projetoAprovado: number;
   votacao: number;
@@ -68,6 +71,7 @@ export type RankingVereador = {
   vereadorId: number;
   nome: string;
   foto?: string;
+  presencasTotal: number;
   pontuacao: number;
   metricas: MetricasVereador;
 };

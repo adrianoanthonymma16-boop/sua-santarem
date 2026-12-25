@@ -235,7 +235,7 @@ function BuscaPage({ query, portal }: { query: string; portal: string }) {
             key: `vereador-${vereador.id}`,
             group: 'Vereadores',
             title: vereador.nome,
-            description: `${formatNumber(vereador.projetosTotal)} projetos de lei • ${formatNumber(vereador.votosTotal)} votações • ${formatNumber(vereador.ausenciasTotal)} faltas`,
+            description: `${formatNumber(vereador.projetosTotal)} projetos de lei • ${formatNumber(vereador.votosTotal)} votações • ${formatNumber(vereador.metricas?.faltasJustificadas ?? vereador.ausenciasTotal)} faltas justificadas`,
             href: `#/camara/${vereador.id}`,
             tag: 'Câmara',
           });

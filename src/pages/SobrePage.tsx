@@ -193,21 +193,31 @@ function SobrePage() {
                 oficial da Câmara Municipal. A pontuação usa a fórmula{' '}
                 <strong>
                   0,2 × votações nominais + 0,7 × projetos apresentados não
-                  aprovados + 1,5 × projetos aprovados − 0,5 × faltas
+                  aprovados + 1,5 × projetos aprovados − 1 × faltas
+                  injustificadas − 0,01 × faltas justificadas
                 </strong>
                 , considerando somente o mandato atual (a partir da data de início
-                do mandato registrada no SAPL, em 2025). As faltas são as justificativas de ausência
-                protocoladas no SAPL; as votações são os registros nominais de
-                voto (Sim, Não e Não Votou); os projetos incluem os tipos
-                oficiais de projeto, inclusive Projetos de Emenda à Lei Orgânica
-                (PELO). Como o campo de resultado do SAPL está vazio, a
-                aprovação é inferida pela existência de norma vinculada à
-                matéria (transformada em norma), e o projeto aprovado recebe
-                peso 1,5 no lugar de 0,7, sem dupla contagem. Empates são
-                desempatados por projetos aprovados, projetos apresentados,
-                votações, menos faltas e nome. A posição é recalculada a cada
-                sincronização semanal e pode divergir de avaliações da própria
-                Câmara ou de outros critérios de julgamento.
+                do mandato registrada no SAPL, em 2025). As faltas justificadas
+                são as justificativas de ausência protocoladas no SAPL
+                (contando cada protocolo, inclusive quando há mais de um para o
+                mesmo dia em sessões distintas). As faltas injustificadas são
+                derivadas das sessões ordinárias do mandato que têm registro de
+                presença na Câmara e nas quais o vereador não tem registro de
+                presença nem justificativa protocolada; sessões sem nenhum
+                registro de presença (por exemplo, solenes, especiais ou
+                canceladas sem dados no SAPL) não são cobradas de ninguém. As
+                votações são os registros nominais de voto (Sim, Não e Não
+                Votou); os projetos incluem os tipos oficiais de projeto,
+                inclusive Projetos de Emenda à Lei Orgânica (PELO). Como o campo
+                de resultado do SAPL está vazio, a aprovação é inferida pela
+                existência de norma vinculada à matéria (transformada em
+                norma), e o projeto aprovado recebe peso 1,5 no lugar de 0,7,
+                sem dupla contagem. Empates são desempatados por projetos
+                aprovados, projetos apresentados, votações, menos faltas
+                injustificadas, menos faltas justificadas e nome. A posição é
+                recalculada a cada sincronização semanal e pode divergir de
+                avaliações da própria Câmara ou de outros critérios de
+                julgamento.
               </Typography>
             </Box>
             <Box

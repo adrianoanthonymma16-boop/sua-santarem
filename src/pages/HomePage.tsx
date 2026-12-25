@@ -70,7 +70,8 @@ const SR_ONLY_SX = {
 
 function weightItems(pesos: RankingPesos): Array<{ label: string; value: number }> {
   return [
-    { label: 'Falta justificada', value: pesos.falta },
+    { label: 'Falta injustificada', value: pesos.faltaInjustificada },
+    { label: 'Falta justificada', value: pesos.faltaJustificada },
     { label: 'Projeto apresentado', value: pesos.projetoApresentado },
     { label: 'Projeto aprovado', value: pesos.projetoAprovado },
     { label: 'Votação nominal', value: pesos.votacao },
@@ -122,7 +123,7 @@ function RankingSkeleton() {
               variant="rounded"
               animation={animation}
               width="100%"
-              height={62}
+              height={102}
               sx={{ ...boneSx, borderRadius: 2 }}
             />
             <Skeleton variant="text" animation={animation} width="52%" sx={{ ...boneSx, mt: 1 }} />
@@ -317,7 +318,7 @@ function HomePage() {
         <SectionHeading
           id="ranking-title"
           title="Top 5 vereadores — ranking estimado"
-          subtitle="Pontuação calculada com dados oficiais do mandato atual: faltas justificadas, votações nominais, projetos apresentados e projetos aprovados."
+          subtitle="Pontuação calculada com dados oficiais do mandato atual: faltas injustificadas e justificadas, votações nominais, projetos apresentados e projetos aprovados."
           action={
             <Button
               component="a"
@@ -496,7 +497,9 @@ function HomePage() {
                         }}
                       >
                         {[
-                          { label: 'Faltas', value: item.metricas.faltas },
+                          { label: 'Presenças', value: item.presencasTotal },
+                          { label: 'Faltas injust.', value: item.metricas.faltasInjustificadas },
+                          { label: 'Faltas just.', value: item.metricas.faltasJustificadas },
                           { label: 'Votações', value: item.metricas.votacoes },
                           { label: 'Projetos', value: item.metricas.projetosApresentados },
                           { label: 'Aprovados', value: item.metricas.projetosAprovados },
@@ -638,7 +641,7 @@ function HomePage() {
               Câmara e vereadores
             </Typography>
             <Typography component="p" sx={{ m: 0, color: 'var(--surface-muted)', lineHeight: 1.6 }}>
-              Presenças, faltas com justificativas, votações nominais, projetos
+              Presenças, faltas justificadas e injustificadas, votações nominais, projetos
               apresentados, aprovações e leis orgânicas de cada vereador da
               legislatura atual, com filtro por ano e mês e um ranking estimado
               recalculado a cada sincronização.

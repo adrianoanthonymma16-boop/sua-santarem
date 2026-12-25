@@ -189,27 +189,32 @@ async function syncBase(): Promise<void> {
 }
 
 const RANKING_WEIGHTS = {
-  falta: -0.5,
+  faltaInjustificada: -1,
+  faltaJustificada: -0.01,
   projetoApresentado: 0.7,
   projetoAprovado: 1.5,
   votacao: 0.2,
 } as const;
 
 const RANKING_METODOLOGIA =
-  'Pontuação estimada = 0,2 × votações nominais + 0,7 × projetos apresentados não aprovados + 1,5 × projetos aprovados − 0,5 × faltas. O projeto aprovado vale 1,5 no lugar de 0,7 (sem dupla contagem). São considerados apenas registros do mandato atual no SAPL: faltas com justificativa protocolada, votações nominais, projetos e PELO de autoria do vereador nos tipos oficiais de projeto, e projetos com norma vinculada (transformados em norma) como evidência de aprovação, pois o campo resultado do SAPL está vazio. É uma estimativa própria do portal, não uma nota oficial da Câmara.';
+  'Pontuação estimada = 0,2 × votações nominais + 0,7 × projetos apresentados não aprovados + 1,5 × projetos aprovados − 1 × faltas injustificadas − 0,01 × faltas justificadas. O projeto aprovado vale 1,5 no lugar de 0,7 (sem dupla contagem). São considerados apenas registros do mandato atual no SAPL: faltas justificadas são as justificativas de ausência protocoladas; faltas injustificadas são as sessões ordinárias do mandato com registro de presença na Câmara em que o vereador não tem presença nem justificativa protocolada; votações são os registros nominais de voto; projetos e PELO são as matérias de autoria do vereador nos tipos oficiais de projeto; e projetos com norma vinculada (transformados em norma) são considerados aprovados, pois o campo resultado do SAPL está vazio. É uma estimativa própria do portal, não uma nota oficial da Câmara.';
 
 type MetricasVereador = {
-  faltas: number;
+  faltasJustificadas: number;
+  faltasInjustificadas: number;
   projetosApresentados: number;
   projetosAprovados: number;
   projetosNaoAprovados: number;
   votacoes: number;
-  pontosFaltas: number;
+  pontosFaltasJustificadas: number;
+  pontosFaltasInjustificadas: number;
   pontosProjetos: number;
   pontosAprovados: number;
   pontosVotacoes: number;
   pontuacao: number;
 };
+
+const ORDINARY_SESSION_TYPE = 1;
 
 const roundScore = (value: number): number => Math.round(value * 100) / 100;
 
@@ -254,7 +259,7 @@ async function syncVereadores(context: LeisContext | null): Promise<void> {
 
   // sessaoplenariapresenca has no usable date field; map current sessions
   // once so presences can be filtered to the mandate without extra pages.
-  const sessionDates = new Map<number, string>();
+  const sessionInfo = new Map<number, { date: string; tipo: number }>();
   const earliestMandateStart = current
     .map((mandate) => asString(mandate.data_inicio_mandato))
     .filter(Boolean)
@@ -272,46 +277,71 @@ async function syncVereadores(context: LeisContext | null): Promise<void> {
   for (const session of sessions.results) {
     const sessionId = asNumber(session.id);
     const sessionDate = asString(session.data_inicio).slice(0, 10);
-    if (sessionId > 0 && sessionDate) sessionDates.set(sessionId, sessionDate);
+    if (sessionId > 0 && sessionDate) {
+      sessionInfo.set(sessionId, {
+        date: sessionDate,
+        tipo: asNumber(session.tipo),
+      });
+    }
   }
-  if (sessions.total > 0 && sessionDates.size < sessions.total) {
+  if (sessions.total > 0 && sessionInfo.size < sessions.total) {
     throw new Error(
-      `Lista de sessões plenárias incompleta (${sessionDates.size}/${sessions.total}); ranking não foi atualizado.`,
+      `Lista de sessões plenárias incompleta (${sessionInfo.size}/${sessions.total}); ranking não foi atualizado.`,
     );
   }
   console.log(
-    `[sync] sessões plenárias desde ${earliestMandateStart}: ${sessionDates.size}/${sessions.total}`,
+    `[sync] sessões plenárias desde ${earliestMandateStart}: ${sessionInfo.size}/${sessions.total}`,
   );
 
-  async function countMandatePresences(
+  async function getMandatePresenceSessions(
     parlamentarId: number,
     mandatoInicio: string,
-  ): Promise<number> {
-    const mandateSessionIds = Array.from(sessionDates.entries())
-      .filter(([, date]) => !mandatoInicio || date >= mandatoInicio)
+  ): Promise<Set<number>> {
+    const mandateSessionIds = Array.from(sessionInfo.entries())
+      .filter(([, info]) => !mandatoInicio || info.date >= mandatoInicio)
       .map(([sessionId]) => sessionId);
-    if (mandateSessionIds.length === 0) return 0;
+    if (mandateSessionIds.length === 0) return new Set();
+    const allowed = new Set(mandateSessionIds);
+    let results: JsonRecord[];
     try {
-      const page = await saplPage('sessao/sessaoplenariapresenca/', {
-        parlamentar: parlamentarId,
-        sessao_plenaria__in: mandateSessionIds.join(','),
-        page_size: 1,
-      });
-      return page.total;
+      const page = await saplAll(
+        'sessao/sessaoplenariapresenca/',
+        {
+          parlamentar: parlamentarId,
+          sessao_plenaria__in: mandateSessionIds.join(','),
+        },
+        5,
+      );
+      if (page.total > page.results.length) {
+        throw new Error(
+          `Presenças incompletas para o parlamentar ${parlamentarId} (${page.results.length}/${page.total}).`,
+        );
+      }
+      results = page.results;
     } catch {
       const allPresences = await saplAll(
         'sessao/sessaoplenariapresenca/',
         { parlamentar: parlamentarId },
         20,
       );
-      const allowed = new Set(mandateSessionIds);
-      return allPresences.results.filter((presence) =>
-        allowed.has(asNumber(presence.sessao_plenaria)),
-      ).length;
+      if (allPresences.total > allPresences.results.length) {
+        throw new Error(
+          `Presenças incompletas para o parlamentar ${parlamentarId} (${allPresences.results.length}/${allPresences.total}).`,
+        );
+      }
+      results = allPresences.results;
     }
+    const sessionIds = new Set<number>();
+    for (const presence of results) {
+      const sessionId = asNumber(presence.sessao_plenaria);
+      if (allowed.has(sessionId)) sessionIds.add(sessionId);
+    }
+    return sessionIds;
   }
 
   const projectTypeIds = new Set<number>(PROJECT_TYPES);
+  const presenceSessionsByVereador = new Map<number, Set<number>>();
+  const absenceSessionsByVereador = new Map<number, Set<number>>();
   const vereadores = await mapLimit(current, 4, async (mandate) => {
     const id = asNumber(mandate.parlamentar);
     const person = parliamentarians.get(id) ?? {};
@@ -319,7 +349,7 @@ async function syncVereadores(context: LeisContext | null): Promise<void> {
     const mandatoInicio = asString(mandate.data_inicio_mandato);
     const mandateStartFilter = mandatoInicio || '2025-01-01';
 
-    const [votes, absences, rawBills, presencasTotal] = await Promise.all([
+    const [votes, absences, rawBills, presenceSessionIds] = await Promise.all([
       saplAll('sessao/votoparlamentar/', {
         parlamentar: id,
       }),
@@ -339,7 +369,7 @@ async function syncVereadores(context: LeisContext | null): Promise<void> {
             results: [],
             total: 0,
           }),
-      countMandatePresences(id, mandatoInicio),
+      getMandatePresenceSessions(id, mandatoInicio),
     ]);
 
     const inMandate = (dateValue: string): boolean =>
@@ -407,18 +437,29 @@ async function syncVereadores(context: LeisContext | null): Promise<void> {
       .filter((absence) => inMandate(absence.data))
       .sort((a, b) => `${b.data}T${b.hora}`.localeCompare(`${a.data}T${a.hora}`));
 
+    const justifiedSessionIds = new Set<number>();
+    for (const absence of absences.results) {
+      if (!inMandate(asString(absence.data))) continue;
+      const sessionId = asNumber(absence.sessao_plenaria);
+      if (sessionId > 0) justifiedSessionIds.add(sessionId);
+    }
+    presenceSessionsByVereador.set(id, presenceSessionIds);
+    absenceSessionsByVereador.set(id, justifiedSessionIds);
+
     const voteCounts: Record<string, number> = {};
     for (const vote of mappedVotes) {
       const key = vote.voto || 'Sem voto';
       voteCounts[key] = (voteCounts[key] ?? 0) + 1;
     }
 
-    const faltas = mappedAbsences.length;
+    const faltasJustificadas = mappedAbsences.length;
     const votacoes = mappedVotes.length;
     const projetosApresentados = allBills.length;
     const projetosAprovados = allBills.filter((bill) => bill.norma !== null).length;
     const projetosNaoAprovados = projetosApresentados - projetosAprovados;
-    const pontosFaltas = faltas > 0 ? roundScore(faltas * RANKING_WEIGHTS.falta) : 0;
+    const pontosFaltasJustificadas = roundScore(
+      faltasJustificadas * RANKING_WEIGHTS.faltaJustificada,
+    );
     const pontosProjetos = roundScore(
       projetosNaoAprovados * RANKING_WEIGHTS.projetoApresentado,
     );
@@ -427,18 +468,18 @@ async function syncVereadores(context: LeisContext | null): Promise<void> {
     );
     const pontosVotacoes = roundScore(votacoes * RANKING_WEIGHTS.votacao);
     const metricas: MetricasVereador = {
-      faltas,
+      faltasJustificadas,
+      faltasInjustificadas: 0,
       projetosApresentados,
       projetosAprovados,
       projetosNaoAprovados,
       votacoes,
-      pontosFaltas,
+      pontosFaltasJustificadas,
+      pontosFaltasInjustificadas: 0,
       pontosProjetos,
       pontosAprovados,
       pontosVotacoes,
-      pontuacao: roundScore(
-        pontosFaltas + pontosProjetos + pontosAprovados + pontosVotacoes,
-      ),
+      pontuacao: 0,
     };
 
     return {
@@ -456,7 +497,7 @@ async function syncVereadores(context: LeisContext | null): Promise<void> {
       votosTotal: mappedVotes.length,
       votosPorTipo: voteCounts,
       votos: mappedVotes,
-      presencasTotal,
+      presencasTotal: presenceSessionIds.size,
       ausenciasTotal: mappedAbsences.length,
       ausencias: mappedAbsences,
       projetosTotal: bills.length,
@@ -468,13 +509,50 @@ async function syncVereadores(context: LeisContext | null): Promise<void> {
     };
   });
 
+  // Only sessions with recorded attendance count as available sessions. This
+  // avoids charging everyone for scheduled/cancelled sessions missing data.
+  const sessionsWithAttendance = new Set<number>();
+  for (const sessionIds of presenceSessionsByVereador.values()) {
+    for (const sessionId of sessionIds) {
+      if (sessionInfo.has(sessionId)) sessionsWithAttendance.add(sessionId);
+    }
+  }
+
+  for (const vereador of vereadores) {
+    const presenceSet =
+      presenceSessionsByVereador.get(vereador.id) ?? new Set<number>();
+    const absenceSet =
+      absenceSessionsByVereador.get(vereador.id) ?? new Set<number>();
+    let faltasInjustificadas = 0;
+    for (const sessionId of sessionsWithAttendance) {
+      const info = sessionInfo.get(sessionId);
+      if (!info || info.tipo !== ORDINARY_SESSION_TYPE) continue;
+      if (vereador.mandatoInicio && info.date < vereador.mandatoInicio) continue;
+      if (presenceSet.has(sessionId) || absenceSet.has(sessionId)) continue;
+      faltasInjustificadas += 1;
+    }
+    const pontosFaltasInjustificadas = roundScore(
+      faltasInjustificadas * RANKING_WEIGHTS.faltaInjustificada,
+    );
+    vereador.metricas.faltasInjustificadas = faltasInjustificadas;
+    vereador.metricas.pontosFaltasInjustificadas = pontosFaltasInjustificadas;
+    vereador.metricas.pontuacao = roundScore(
+      vereador.metricas.pontosFaltasJustificadas +
+        pontosFaltasInjustificadas +
+        vereador.metricas.pontosProjetos +
+        vereador.metricas.pontosAprovados +
+        vereador.metricas.pontosVotacoes,
+    );
+  }
+
   const ranked = [...vereadores].sort(
     (a, b) =>
       b.metricas.pontuacao - a.metricas.pontuacao ||
       b.metricas.projetosAprovados - a.metricas.projetosAprovados ||
       b.metricas.projetosApresentados - a.metricas.projetosApresentados ||
       b.metricas.votacoes - a.metricas.votacoes ||
-      a.metricas.faltas - b.metricas.faltas ||
+      a.metricas.faltasInjustificadas - b.metricas.faltasInjustificadas ||
+      a.metricas.faltasJustificadas - b.metricas.faltasJustificadas ||
       a.nome.localeCompare(b.nome, 'pt-BR'),
   );
   const posicaoById = new Map<number, number>();
@@ -487,6 +565,7 @@ async function syncVereadores(context: LeisContext | null): Promise<void> {
     vereadorId: vereador.id,
     nome: vereador.nome,
     foto: vereador.foto,
+    presencasTotal: vereador.presencasTotal,
     pontuacao: vereador.metricas.pontuacao,
     metricas: vereador.metricas,
   }));

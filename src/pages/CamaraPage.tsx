@@ -5,11 +5,13 @@ import InputBase from '@mui/material/InputBase';
 import Typography from '@mui/material/Typography';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import EmailIcon from '@mui/icons-material/Email';
 import EventBusyIcon from '@mui/icons-material/EventBusy';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
 import HowToVoteIcon from '@mui/icons-material/HowToVote';
 import DescriptionIcon from '@mui/icons-material/Description';
+import ReportProblemIcon from '@mui/icons-material/ReportProblem';
 import {
   EmptyState,
   ErrorState,
@@ -181,10 +183,16 @@ function RankingPanel({
     points: number;
   }> = [
     {
+      label: 'Faltas injustificadas',
+      count: metricas.faltasInjustificadas,
+      weight: pesos?.faltaInjustificada,
+      points: metricas.pontosFaltasInjustificadas,
+    },
+    {
       label: 'Faltas justificadas',
-      count: metricas.faltas,
-      weight: pesos?.falta,
-      points: metricas.pontosFaltas,
+      count: metricas.faltasJustificadas,
+      weight: pesos?.faltaJustificada,
+      points: metricas.pontosFaltasJustificadas,
     },
     {
       label: 'Projetos não aprovados',
@@ -248,7 +256,7 @@ function RankingPanel({
           gridTemplateColumns: {
             xs: '1fr',
             sm: 'repeat(2, minmax(0, 1fr))',
-            lg: 'repeat(4, minmax(0, 1fr))',
+            lg: 'repeat(5, minmax(0, 1fr))',
           },
         }}
       >
@@ -470,7 +478,7 @@ function VereadorDetail({
   );
 
   const tabTotals: Record<DetailTab, number> = {
-    faltas: vereador.metricas?.faltas ?? vereador.ausenciasTotal,
+    faltas: vereador.metricas?.faltasJustificadas ?? vereador.ausenciasTotal,
     votacoes: vereador.metricas?.votacoes ?? vereador.votosTotal,
     projetos: projetos.length,
     'leis-organicas':
@@ -485,7 +493,7 @@ function VereadorDetail({
 
   const emptyMessage =
     tab === 'faltas'
-      ? 'Nenhuma justificativa de ausência registrada para este vereador no mandato atual.'
+      ? 'Nenhuma falta justificada registrada para este vereador no mandato atual.'
       : tab === 'votacoes'
         ? 'Nenhuma votação nominal registrada para este vereador no mandato atual.'
         : tab === 'projetos'
@@ -493,7 +501,8 @@ function VereadorDetail({
           : 'Nenhuma Lei Orgânica, emenda ou Projeto de Emenda à Lei Orgânica (PELO) foi encontrado.';
 
   const tabSubtitle: Record<DetailTab, string> = {
-    faltas: 'Justificativas de ausência protocoladas no mandato atual, ordenadas por data.',
+    faltas:
+      'Justificativas de ausência protocoladas no mandato atual, ordenadas por data. Faltas injustificadas não aparecem nesta lista; entram apenas na pontuação estimada do ranking.',
     votacoes: 'Votos nominais registrados no mandato atual, mais recentes primeiro.',
     projetos:
       'Projetos de autoria do vereador no mandato atual — lei ordinária, complementar, resolução, decreto legislativo, anteprojeto e lei de terras. Os PELO ficam na aba Leis Orgânicas.',
@@ -552,7 +561,11 @@ function VereadorDetail({
         sx={{
           display: 'grid',
           gap: 2,
-          gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' },
+          gridTemplateColumns: {
+            xs: '1fr',
+            sm: 'repeat(2, minmax(0, 1fr))',
+            lg: 'repeat(5, minmax(0, 1fr))',
+          },
           mb: 3,
         }}
       >
@@ -562,8 +575,17 @@ function VereadorDetail({
           helper="Sessões plenárias no mandato atual"
         />
         <StatCard
+          label="Faltas injustificadas"
+          value={formatNumber(
+            vereador.metricas?.faltasInjustificadas ?? 0,
+          )}
+          helper="Sessões ordinárias sem presença nem justificativa"
+        />
+        <StatCard
           label="Faltas justificadas"
-          value={formatNumber(vereador.ausenciasTotal)}
+          value={formatNumber(
+            vereador.metricas?.faltasJustificadas ?? vereador.ausenciasTotal,
+          )}
           helper="Justificativas de ausência no mandato atual"
         />
         <StatCard
@@ -597,7 +619,7 @@ function VereadorDetail({
           >
             {(
               [
-                ['faltas', `Faltas (${formatNumber(tabTotals.faltas)})`],
+                ['faltas', `Faltas justificadas (${formatNumber(tabTotals.faltas)})`],
                 ['votacoes', `Votações (${formatNumber(tabTotals.votacoes)})`],
                 ['projetos', `Projetos (${formatNumber(tabTotals.projetos)})`],
                 [
@@ -636,7 +658,7 @@ function VereadorDetail({
             <SectionHeading
               title={
                 tab === 'faltas'
-                  ? 'Faltas e justificativas de ausência'
+                  ? 'Faltas justificadas e justificativas de ausência'
                   : tab === 'votacoes'
                     ? 'Votos registrados'
                     : tab === 'projetos'
@@ -1074,11 +1096,21 @@ function VereadorDetail({
             </Box>
             <Box>
               <Typography component="dt" sx={{ color: 'var(--surface-muted)', fontSize: '0.78rem', fontWeight: 700 }}>
-                Presenças x ausências no mandato
+                Presenças e faltas no mandato
               </Typography>
-              <Typography component="dd" sx={{ m: 0, mt: 0.25, fontSize: '0.9rem' }}>
-                {countLabel(vereador.presencasTotal, 'presença', 'presenças')} e{' '}
-                {countLabel(vereador.ausenciasTotal, 'ausência', 'ausências')}
+              <Typography component="dd" sx={{ m: 0, mt: 0.25, fontSize: '0.9rem', lineHeight: 1.5 }}>
+                {countLabel(vereador.presencasTotal, 'presença', 'presenças')},{' '}
+                {countLabel(
+                  vereador.metricas?.faltasJustificadas ?? vereador.ausenciasTotal,
+                  'falta justificada',
+                  'faltas justificadas',
+                )}{' '}
+                e{' '}
+                {countLabel(
+                  vereador.metricas?.faltasInjustificadas ?? 0,
+                  'falta injustificada',
+                  'faltas injustificadas',
+                )}
               </Typography>
             </Box>
           </Box>
@@ -1184,8 +1216,13 @@ function CamaraPage({ id }: { id?: string }) {
     (sum, item) => sum + (item.metricas?.votacoes ?? item.votosTotal),
     0,
   );
-  const totalAusencias = vereadores.reduce(
-    (sum, item) => sum + (item.metricas?.faltas ?? item.ausenciasTotal),
+  const totalFaltasJustificadas = vereadores.reduce(
+    (sum, item) =>
+      sum + (item.metricas?.faltasJustificadas ?? item.ausenciasTotal),
+    0,
+  );
+  const totalFaltasInjustificadas = vereadores.reduce(
+    (sum, item) => sum + (item.metricas?.faltasInjustificadas ?? 0),
     0,
   );
 
@@ -1194,7 +1231,7 @@ function CamaraPage({ id }: { id?: string }) {
       <PageHeader
         eyebrow="Câmara Municipal"
         title="Vereadores de Santarém"
-        description={`Legislatura ${state.data.legislatura}. Presenças, faltas com justificativas, votações nominais, projetos, aprovações e leis orgânicas no mandato atual, conforme os registros públicos do SAPL, com ranking estimado próprio do portal.`}
+        description={`Legislatura ${state.data.legislatura}. Presenças, faltas justificadas e injustificadas, votações nominais, projetos, aprovações e leis orgânicas no mandato atual, conforme os registros públicos do SAPL, com ranking estimado próprio do portal.`}
         updatedAt={state.data.rankingAtualizadoEm ?? state.data.atualizadoEm}
       />
 
@@ -1202,14 +1239,19 @@ function CamaraPage({ id }: { id?: string }) {
         sx={{
           display: 'grid',
           gap: 2,
-          gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' },
+          gridTemplateColumns: {
+            xs: '1fr',
+            sm: 'repeat(2, minmax(0, 1fr))',
+            lg: 'repeat(5, minmax(0, 1fr))',
+          },
           mb: 3,
         }}
       >
         <StatCard label="Vereadores" value={formatNumber(state.data.total)} helper="Mandatos ativos na legislatura" />
         <StatCard label="Projetos e PELO" value={formatNumber(totalProjetos)} helper="Apresentados no mandato atual (todos os tipos)" />
         <StatCard label="Votações nominais" value={formatNumber(totalVotos)} helper="Votos registrados no mandato atual" />
-        <StatCard label="Faltas justificadas" value={formatNumber(totalAusencias)} helper="Justificativas protocoladas no mandato atual" />
+        <StatCard label="Faltas injustificadas" value={formatNumber(totalFaltasInjustificadas)} helper="Sessões ordinárias sem presença nem justificativa" />
+        <StatCard label="Faltas justificadas" value={formatNumber(totalFaltasJustificadas)} helper="Justificativas protocoladas no mandato atual" />
       </Box>
 
       <Surface component="section" aria-label="Lista de vereadores" sx={{ mb: 3 }}>
@@ -1229,8 +1271,9 @@ function CamaraPage({ id }: { id?: string }) {
             </Typography>
             <Typography component="p" sx={{ m: 0, mt: 0.5, color: 'var(--surface-muted)', fontSize: '0.88rem' }}>
               {formatNumber(filtered.length)} de {formatNumber(vereadores.length)} vereadores
-              encontrados. Abra o perfil para ver faltas, votações, projetos,
-              aprovações e leis orgânicas com filtro por ano e mês.
+              encontrados. Abra o perfil para ver faltas justificadas e
+              injustificadas, votações, projetos, aprovações e leis orgânicas
+              com filtro por ano e mês.
             </Typography>
           </Box>
           <Box
@@ -1327,7 +1370,7 @@ function CamaraPage({ id }: { id?: string }) {
                           m: 0,
                           display: 'grid',
                           gap: 1,
-                          gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+                          gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
                           borderTop: '1px solid var(--surface-border)',
                           pt: 1.25,
                         }}
@@ -1336,8 +1379,15 @@ function CamaraPage({ id }: { id?: string }) {
                           { Icon: FactCheckIcon, label: 'Presenças', value: vereador.presencasTotal },
                           {
                             Icon: EventBusyIcon,
-                            label: 'Faltas',
-                            value: vereador.metricas?.faltas ?? vereador.ausenciasTotal,
+                            label: 'Faltas just.',
+                            value:
+                              vereador.metricas?.faltasJustificadas ??
+                              vereador.ausenciasTotal,
+                          },
+                          {
+                            Icon: ReportProblemIcon,
+                            label: 'Faltas injust.',
+                            value: vereador.metricas?.faltasInjustificadas ?? 0,
                           },
                           {
                             Icon: HowToVoteIcon,
@@ -1353,6 +1403,11 @@ function CamaraPage({ id }: { id?: string }) {
                                 (vereador.leisOrganicasTotal ??
                                   vereador.leisOrganicas?.length ??
                                   0),
+                          },
+                          {
+                            Icon: CheckCircleIcon,
+                            label: 'Aprovados',
+                            value: vereador.metricas?.projetosAprovados ?? 0,
                           },
                         ].map(({ Icon, label, value }) => (
                           <Box key={label} sx={{ minWidth: 0 }}>

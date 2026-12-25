@@ -7,7 +7,7 @@ const numberFormatter = new Intl.NumberFormat('pt-BR');
 
 const scoreFormatter = new Intl.NumberFormat('pt-BR', {
   minimumFractionDigits: 1,
-  maximumFractionDigits: 1,
+  maximumFractionDigits: 2,
 });
 
 const dateFormatter = new Intl.DateTimeFormat('pt-BR', {
