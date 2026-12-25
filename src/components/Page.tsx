@@ -3,9 +3,10 @@ import type { SxProps, Theme } from '@mui/material/styles';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import CircularProgress from '@mui/material/CircularProgress';
 import Container from '@mui/material/Container';
+import Skeleton from '@mui/material/Skeleton';
 import Typography from '@mui/material/Typography';
+import useMediaQuery from '@mui/material/useMediaQuery';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import { formatTimestamp } from '../lib/format';
 
@@ -197,18 +198,102 @@ export function StatCard({
   );
 }
 
+const SKELETON_CARD_COUNT = 6;
+
 export function LoadingState({ label = 'Carregando dados oficiais…' }: { label?: string }) {
+  const reduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const animation = reduceMotion ? false : 'wave';
+  const boneSx = {
+    bgcolor: 'color-mix(in srgb, var(--surface-muted) 18%, transparent)',
+  } as const;
+
   return (
-    <Surface>
-      <Box
-        role="status"
-        aria-live="polite"
-        sx={{ display: 'flex', alignItems: 'center', gap: 1.5, color: 'var(--surface-muted)' }}
+    <Box role="status" aria-live="polite" aria-busy="true">
+      <Typography
+        component="span"
+        sx={{
+          position: 'absolute',
+          width: '1px',
+          height: '1px',
+          p: 0,
+          m: '-1px',
+          overflow: 'hidden',
+          clip: 'rect(0 0 0 0)',
+          whiteSpace: 'nowrap',
+          border: 0,
+        }}
       >
-        <CircularProgress size={22} aria-hidden="true" />
-        <Typography component="span">{label}</Typography>
+        {label}
+      </Typography>
+      <Box
+        aria-hidden="true"
+        sx={{
+          display: 'grid',
+          gap: 2,
+          gridTemplateColumns: {
+            xs: '1fr',
+            sm: 'repeat(2, minmax(0, 1fr))',
+            lg: 'repeat(3, minmax(0, 1fr))',
+          },
+        }}
+      >
+        {Array.from({ length: SKELETON_CARD_COUNT }, (_, index) => (
+          <Box
+            key={index}
+            sx={{
+              bgcolor: 'var(--surface)',
+              border: '1px solid var(--surface-border)',
+              borderRadius: 3,
+              p: { xs: 2, md: 2.5 },
+              boxShadow: '0 8px 24px rgba(3, 24, 38, 0.06)',
+            }}
+          >
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.75 }}>
+              <Skeleton
+                variant="rounded"
+                animation={animation}
+                width={86}
+                height={26}
+                sx={{ ...boneSx, borderRadius: 999 }}
+              />
+              <Skeleton
+                variant="rounded"
+                animation={animation}
+                width={64}
+                height={22}
+                sx={{ ...boneSx, borderRadius: 999 }}
+              />
+            </Box>
+            <Skeleton
+              variant="rounded"
+              animation={animation}
+              width="72%"
+              height={28}
+              sx={{ ...boneSx, mb: 1.25 }}
+            />
+            <Skeleton variant="text" animation={animation} width="100%" sx={boneSx} />
+            <Skeleton variant="text" animation={animation} width="94%" sx={boneSx} />
+            <Skeleton variant="text" animation={animation} width="60%" sx={boneSx} />
+            <Box sx={{ display: 'flex', gap: 1, mt: 1.5 }}>
+              <Skeleton
+                variant="rounded"
+                animation={animation}
+                width={92}
+                height={22}
+                sx={{ ...boneSx, borderRadius: 999 }}
+              />
+              <Skeleton
+                variant="rounded"
+                animation={animation}
+                width={64}
+                height={22}
+                sx={{ ...boneSx, borderRadius: 999 }}
+              />
+            </Box>
+          </Box>
+        ))}
       </Box>
-    </Surface>
+    </Box>
   );
 }
 

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Sua Santarém</title>
+  <desc>Lupa com o brasão de Santarém: coroa mural, castelo, triângulo vermelho, rio e cabo verde.</desc>
+  <defs>
+    <clipPath id="lens">
+      <circle cx="27" cy="28" r="20.5"/>
+    </clipPath>
+  </defs>
+  <line x1="46" y1="47" x2="58" y2="59" stroke="#063a6b" stroke-width="12" stroke-linecap="round"/>
+  <line x1="46" y1="47" x2="58" y2="59" stroke="#107840" stroke-width="7.5" stroke-linecap="round"/>
+  <circle cx="27" cy="28" r="23.5" fill="#0088c8"/>
+  <g clip-path="url(#lens)">
+    <g stroke="#063a6b" stroke-width="1.8" stroke-linejoin="round">
+      <path d="M15.5 10.5 H20.5 V16 H15.5 Z M23.5 8 H30.5 V16 H23.5 Z M33.5 10.5 H38.5 V16 H33.5 Z" fill="#f8fdfb"/>
+      <path d="M20.5 15.5 L22 11 L23.5 15.5 Z M30.5 15.5 L32 11 L33.5 15.5 Z" fill="#d82018"/>
+      <rect x="14" y="15" width="26" height="4" rx="1.2" fill="#f8fdfb"/>
+    </g>
+    <path d="M13.5 32 H20 V30 H23 V32 H24.5 V25 H26.5 V23 H33.5 V25 H35.5 V32 H37 V30 H40 V32 H42 V42 H13.5 Z" fill="#f8fdfb" stroke="#063a6b" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M27 33.5 L21.5 42 H32.5 Z" fill="#d82018" stroke="#f8fdfb" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M25.8 26.5 H29.2 V31 H25.8 Z" fill="#0088c8"/>
+    <path d="M5 46.5 C10.5 43.5 14.5 49.5 20 46.5 C24.5 44 28 49.5 33 46.5 C37 44 41.5 48 47 45.5" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <circle cx="27" cy="28" r="23.5" fill="none" stroke="#063a6b" stroke-width="5.5"/>
+</svg>
