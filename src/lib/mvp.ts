@@ -20,6 +20,19 @@ export type NormaOrganica = {
   materiaId?: number | null;
 };
 
+export type NormaVinculada = {
+  id: number;
+  tipoId: number;
+  tipo: string;
+  titulo: string;
+  numero: string;
+  ano: number;
+  data: string;
+  textoIntegral: string;
+  status: StatusNorma;
+  temas: string[];
+};
+
 export type ProjetoLei = {
   id: number;
   numero: number;
@@ -27,7 +40,36 @@ export type ProjetoLei = {
   tipo: string;
   ementa: string;
   dataApresentacao: string;
-  norma?: NormaOrganica | null;
+  norma?: NormaVinculada | null;
+};
+
+export type MetricasVereador = {
+  faltas: number;
+  projetosApresentados: number;
+  projetosAprovados: number;
+  projetosNaoAprovados: number;
+  votacoes: number;
+  pontosFaltas: number;
+  pontosProjetos: number;
+  pontosAprovados: number;
+  pontosVotacoes: number;
+  pontuacao: number;
+};
+
+export type RankingPesos = {
+  falta: number;
+  projetoApresentado: number;
+  projetoAprovado: number;
+  votacao: number;
+};
+
+export type RankingVereador = {
+  posicao: number;
+  vereadorId: number;
+  nome: string;
+  foto?: string;
+  pontuacao: number;
+  metricas: MetricasVereador;
 };
 
 export type VotoRecente = {
@@ -67,6 +109,8 @@ export type Vereador = {
   projetos: ProjetoLei[];
   leisOrganicasTotal?: number;
   leisOrganicas?: ProjetoLei[];
+  metricas?: MetricasVereador;
+  posicaoRanking?: number | null;
 };
 
 export type VereadoresSnapshot = {
@@ -76,6 +120,10 @@ export type VereadoresSnapshot = {
   vereadores: Vereador[];
   normasOrganicas?: NormaOrganica[];
   normasOrganicasTotal?: number;
+  ranking?: RankingVereador[];
+  rankingPesos?: RankingPesos;
+  rankingMetodologia?: string;
+  rankingAtualizadoEm?: string;
 };
 
 export type AutoridadeDocumento = {

@@ -5,6 +5,11 @@ const brlFormatter = new Intl.NumberFormat('pt-BR', {
 
 const numberFormatter = new Intl.NumberFormat('pt-BR');
 
+const scoreFormatter = new Intl.NumberFormat('pt-BR', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+
 const dateFormatter = new Intl.DateTimeFormat('pt-BR', {
   day: '2-digit',
   month: '2-digit',
@@ -42,6 +47,20 @@ export function formatNumber(value: number | null | undefined): string {
   return typeof value === 'number' && Number.isFinite(value)
     ? numberFormatter.format(value)
     : '—';
+}
+
+export function formatScore(value: number | null | undefined): string {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? scoreFormatter.format(value)
+    : '—';
+}
+
+export function formatSignedScore(value: number | null | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+  const absolute = scoreFormatter.format(Math.abs(value));
+  if (value > 0) return `+${absolute}`;
+  if (value < 0) return `−${absolute}`;
+  return absolute;
 }
 
 export function formatPercent(value: number | null | undefined): string {

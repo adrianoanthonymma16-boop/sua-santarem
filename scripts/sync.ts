@@ -5,7 +5,8 @@ import type { Source } from '../server/santarem.js';
 
 const PREFEITURA = 'https://transparencia.santarem.pa.gov.br/api/v1';
 const SAPL = 'https://sapl.santarem.pa.leg.br/api';
-const TTL_SECONDS = Number(process.env.CACHE_TTL_SECONDS ?? 3600);
+// Snapshots are refreshed weekly; keep the Redis/Postgres TTL above one week.
+const TTL_SECONDS = Number(process.env.CACHE_TTL_SECONDS ?? 691200);
 
 /**
  * Both upstreams cap traffic near 60 requests/minute. Stay well below that
@@ -187,16 +188,38 @@ async function syncBase(): Promise<void> {
   }
 }
 
-const BILL_TYPES: Array<{ id: number; label: string }> = [
-  { id: 1, label: 'Projeto de Lei Ordinária' },
-  { id: 5, label: 'Projeto de Lei Complementar' },
-];
-const ORGANIC_BILL_TYPE = {
-  id: 13,
-  label: 'Projeto de Emenda à Lei Orgânica',
+const RANKING_WEIGHTS = {
+  falta: -0.5,
+  projetoApresentado: 0.7,
+  projetoAprovado: 1.5,
+  votacao: 0.2,
+} as const;
+
+const RANKING_METODOLOGIA =
+  'Pontuação estimada = 0,2 × votações nominais + 0,7 × projetos apresentados não aprovados + 1,5 × projetos aprovados − 0,5 × faltas. O projeto aprovado vale 1,5 no lugar de 0,7 (sem dupla contagem). São considerados apenas registros do mandato atual no SAPL: faltas com justificativa protocolada, votações nominais, projetos e PELO de autoria do vereador nos tipos oficiais de projeto, e projetos com norma vinculada (transformados em norma) como evidência de aprovação, pois o campo resultado do SAPL está vazio. É uma estimativa própria do portal, não uma nota oficial da Câmara.';
+
+type MetricasVereador = {
+  faltas: number;
+  projetosApresentados: number;
+  projetosAprovados: number;
+  projetosNaoAprovados: number;
+  votacoes: number;
+  pontosFaltas: number;
+  pontosProjetos: number;
+  pontosAprovados: number;
+  pontosVotacoes: number;
+  pontuacao: number;
 };
 
-async function syncVereadores(): Promise<void> {
+const roundScore = (value: number): number => Math.round(value * 100) / 100;
+
+async function syncVereadores(context: LeisContext | null): Promise<void> {
+  if (!context) {
+    throw new Error(
+      'Snapshot de leis indisponível para vincular projetos e calcular o ranking.',
+    );
+  }
+
   const mandates = await saplPage('parlamentares/mandato/', {
     legislatura: 22,
     page_size: 100,
@@ -229,92 +252,141 @@ async function syncVereadores(): Promise<void> {
     if (data.results.length < 100) break;
   }
 
-  const organicNormTypes = [
-    { id: 3, label: 'Lei Orgânica' },
-    { id: 4, label: 'Emenda à Lei Orgânica' },
-  ];
-  const organicNormPages = await Promise.all(
-    organicNormTypes.map((type) =>
-      saplAll('norma/normajuridica/', { tipo: type.id })
-        .then((page) => ({ type, page }))
-        .catch(() => ({ type, page: { results: [], total: 0 } })),
-    ),
-  );
-  const normasOrganicas: NormaOrganica[] = organicNormPages
-    .flatMap(({ type, page }) =>
-      page.results.map((norm) => ({
-        id: asNumber(norm.id),
-        tipo: type.label,
-        numero: asString(norm.numero),
-        ano: asNumber(norm.ano),
-        data: asString(norm.data),
-        ementa: asString(norm.ementa),
-        textoIntegral: toHttps(asString(norm.texto_integral)),
-        materiaId: norm.materia == null ? null : asNumber(norm.materia),
-      })),
-    )
-    .filter((norm) => norm.id > 0);
-  const normaByMateria = new Map<number, NormaOrganica>();
-  for (const norma of normasOrganicas) {
-    if (norma.materiaId) normaByMateria.set(norma.materiaId, norma);
+  // sessaoplenariapresenca has no usable date field; map current sessions
+  // once so presences can be filtered to the mandate without extra pages.
+  const sessionDates = new Map<number, string>();
+  const earliestMandateStart = current
+    .map((mandate) => asString(mandate.data_inicio_mandato))
+    .filter(Boolean)
+    .sort()[0];
+  if (!earliestMandateStart) {
+    throw new Error(
+      'Não foi possível determinar o início do mandato para filtrar os dados dos vereadores.',
+    );
   }
-  normasOrganicas.sort(
-    (a, b) => b.data.localeCompare(a.data) || b.ano - a.ano || b.id - a.id,
+  const sessions = await saplAll(
+    'sessao/sessaoplenaria/',
+    { data_inicio__gte: earliestMandateStart },
+    20,
+  );
+  for (const session of sessions.results) {
+    const sessionId = asNumber(session.id);
+    const sessionDate = asString(session.data_inicio).slice(0, 10);
+    if (sessionId > 0 && sessionDate) sessionDates.set(sessionId, sessionDate);
+  }
+  if (sessions.total > 0 && sessionDates.size < sessions.total) {
+    throw new Error(
+      `Lista de sessões plenárias incompleta (${sessionDates.size}/${sessions.total}); ranking não foi atualizado.`,
+    );
+  }
+  console.log(
+    `[sync] sessões plenárias desde ${earliestMandateStart}: ${sessionDates.size}/${sessions.total}`,
   );
 
+  async function countMandatePresences(
+    parlamentarId: number,
+    mandatoInicio: string,
+  ): Promise<number> {
+    const mandateSessionIds = Array.from(sessionDates.entries())
+      .filter(([, date]) => !mandatoInicio || date >= mandatoInicio)
+      .map(([sessionId]) => sessionId);
+    if (mandateSessionIds.length === 0) return 0;
+    try {
+      const page = await saplPage('sessao/sessaoplenariapresenca/', {
+        parlamentar: parlamentarId,
+        sessao_plenaria__in: mandateSessionIds.join(','),
+        page_size: 1,
+      });
+      return page.total;
+    } catch {
+      const allPresences = await saplAll(
+        'sessao/sessaoplenariapresenca/',
+        { parlamentar: parlamentarId },
+        20,
+      );
+      const allowed = new Set(mandateSessionIds);
+      return allPresences.results.filter((presence) =>
+        allowed.has(asNumber(presence.sessao_plenaria)),
+      ).length;
+    }
+  }
+
+  const projectTypeIds = new Set<number>(PROJECT_TYPES);
   const vereadores = await mapLimit(current, 4, async (mandate) => {
     const id = asNumber(mandate.parlamentar);
     const person = parliamentarians.get(id) ?? {};
     const authorId = authorsByParlamentar.get(id);
     const mandatoInicio = asString(mandate.data_inicio_mandato);
+    const mandateStartFilter = mandatoInicio || '2025-01-01';
 
-    const [votes, presences, absences] = await Promise.all([
+    const [votes, absences, rawBills, presencasTotal] = await Promise.all([
       saplAll('sessao/votoparlamentar/', {
         parlamentar: id,
-      }).catch(() => ({ results: [], total: 0 })),
-      saplPage('sessao/sessaoplenariapresenca/', {
-        parlamentar: id,
-        page_size: 10,
-      }).catch(() => ({ results: [], total: 0 })),
+      }),
       saplAll('sessao/justificativaausencia/', {
         parlamentar: id,
-      }).catch(() => ({ results: [], total: 0 })),
+      }),
+      authorId
+        ? saplAll(
+            'materia/materialegislativa/',
+            {
+              autores: authorId,
+              data_apresentacao__gte: mandateStartFilter,
+            },
+            20,
+          )
+        : Promise.resolve<{ results: JsonRecord[]; total: number }>({
+            results: [],
+            total: 0,
+          }),
+      countMandatePresences(id, mandatoInicio),
     ]);
 
-    const billTypes = [...BILL_TYPES, ORGANIC_BILL_TYPE];
-    const billPages = authorId
-      ? await Promise.all(
-          billTypes.map((type) =>
-            saplAll('materia/materialegislativa/', {
-              autores: authorId,
-              tipo: type.id,
-            })
-              .then((page) => ({ type, page }))
-              .catch(() => ({ type, page: { results: [], total: 0 } })),
-          ),
-        )
-      : [];
+    const inMandate = (dateValue: string): boolean =>
+      !mandatoInicio || !dateValue || dateValue.slice(0, 10) >= mandatoInicio;
 
-    const allBills = billPages
-      .flatMap(({ type, page }) =>
-        page.results.map((bill) => ({
-          id: asNumber(bill.id),
+    const allBills = rawBills.results
+      .map((bill) => {
+        const billId = asNumber(bill.id);
+        const tipoId = asNumber(bill.tipo);
+        if (billId <= 0 || !projectTypeIds.has(tipoId)) return null;
+        const dataApresentacao = asString(bill.data_apresentacao);
+        if (!inMandate(dataApresentacao)) return null;
+        const linkedNorm = context.normaByMateria.get(billId) ?? null;
+        return {
+          id: billId,
+          tipoId,
           numero: asNumber(bill.numero),
           ano: asNumber(bill.ano),
-          tipo: type.label,
+          tipo: PROJECT_TYPE_LABELS[tipoId] ?? `Projeto ${tipoId}`,
           ementa: asString(bill.ementa),
-          dataApresentacao: asString(bill.data_apresentacao),
-          norma: normaByMateria.get(asNumber(bill.id)) ?? null,
-        })),
-      )
-      .filter((bill) =>
-        mandatoInicio
-          ? !bill.dataApresentacao || bill.dataApresentacao >= mandatoInicio
-          : bill.ano >= 2025,
+          dataApresentacao,
+          norma: linkedNorm
+            ? {
+                id: linkedNorm.id,
+                tipoId: linkedNorm.tipoId,
+                tipo: linkedNorm.tipo,
+                titulo: linkedNorm.titulo,
+                numero: linkedNorm.numero,
+                ano: linkedNorm.ano,
+                data: linkedNorm.data,
+                textoIntegral: linkedNorm.textoIntegral,
+                status: linkedNorm.status,
+                temas: linkedNorm.temas,
+              }
+            : null,
+        };
+      })
+      .filter((bill): bill is NonNullable<typeof bill> => bill !== null)
+      .sort(
+        (a, b) =>
+          b.dataApresentacao.localeCompare(a.dataApresentacao) ||
+          b.ano - a.ano ||
+          b.numero - a.numero ||
+          b.id - a.id,
       );
-    allBills.sort((a, b) => b.ano - a.ano || b.numero - a.numero);
-    const bills = allBills.filter((bill) => bill.tipo !== ORGANIC_BILL_TYPE.label);
-    const leisOrganicas = allBills.filter((bill) => bill.tipo === ORGANIC_BILL_TYPE.label);
+    const bills = allBills.filter((bill) => bill.tipoId !== 13);
+    const leisOrganicas = allBills.filter((bill) => bill.tipoId === 13);
 
     const mappedVotes = votes.results
       .map((vote) => ({
@@ -322,6 +394,7 @@ async function syncVereadores(): Promise<void> {
         dataHora: asString(vote.data_hora),
         descricao: asString(vote.__str__),
       }))
+      .filter((vote) => inMandate(vote.dataHora))
       .sort((a, b) => b.dataHora.localeCompare(a.dataHora));
 
     const mappedAbsences = absences.results
@@ -331,6 +404,7 @@ async function syncVereadores(): Promise<void> {
         observacao: asString(absence.observacao),
         anexo: asString(absence.upload_anexo),
       }))
+      .filter((absence) => inMandate(absence.data))
       .sort((a, b) => `${b.data}T${b.hora}`.localeCompare(`${a.data}T${a.hora}`));
 
     const voteCounts: Record<string, number> = {};
@@ -338,6 +412,34 @@ async function syncVereadores(): Promise<void> {
       const key = vote.voto || 'Sem voto';
       voteCounts[key] = (voteCounts[key] ?? 0) + 1;
     }
+
+    const faltas = mappedAbsences.length;
+    const votacoes = mappedVotes.length;
+    const projetosApresentados = allBills.length;
+    const projetosAprovados = allBills.filter((bill) => bill.norma !== null).length;
+    const projetosNaoAprovados = projetosApresentados - projetosAprovados;
+    const pontosFaltas = faltas > 0 ? roundScore(faltas * RANKING_WEIGHTS.falta) : 0;
+    const pontosProjetos = roundScore(
+      projetosNaoAprovados * RANKING_WEIGHTS.projetoApresentado,
+    );
+    const pontosAprovados = roundScore(
+      projetosAprovados * RANKING_WEIGHTS.projetoAprovado,
+    );
+    const pontosVotacoes = roundScore(votacoes * RANKING_WEIGHTS.votacao);
+    const metricas: MetricasVereador = {
+      faltas,
+      projetosApresentados,
+      projetosAprovados,
+      projetosNaoAprovados,
+      votacoes,
+      pontosFaltas,
+      pontosProjetos,
+      pontosAprovados,
+      pontosVotacoes,
+      pontuacao: roundScore(
+        pontosFaltas + pontosProjetos + pontosAprovados + pontosVotacoes,
+      ),
+    };
 
     return {
       id,
@@ -351,35 +453,68 @@ async function syncVereadores(): Promise<void> {
       mandatoInicio,
       mandatoFim: asString(mandate.data_fim_mandato),
       autorId: authorId ?? null,
-      votosTotal: votes.total,
+      votosTotal: mappedVotes.length,
       votosPorTipo: voteCounts,
       votos: mappedVotes,
-      presencasTotal: presences.total,
-      ausenciasTotal: absences.total,
+      presencasTotal,
+      ausenciasTotal: mappedAbsences.length,
       ausencias: mappedAbsences,
       projetosTotal: bills.length,
       projetos: bills,
       leisOrganicasTotal: leisOrganicas.length,
       leisOrganicas,
+      metricas,
+      posicaoRanking: null as number | null,
     };
   });
 
+  const ranked = [...vereadores].sort(
+    (a, b) =>
+      b.metricas.pontuacao - a.metricas.pontuacao ||
+      b.metricas.projetosAprovados - a.metricas.projetosAprovados ||
+      b.metricas.projetosApresentados - a.metricas.projetosApresentados ||
+      b.metricas.votacoes - a.metricas.votacoes ||
+      a.metricas.faltas - b.metricas.faltas ||
+      a.nome.localeCompare(b.nome, 'pt-BR'),
+  );
+  const posicaoById = new Map<number, number>();
+  ranked.forEach((vereador, index) => posicaoById.set(vereador.id, index + 1));
+  for (const vereador of vereadores) {
+    vereador.posicaoRanking = posicaoById.get(vereador.id) ?? null;
+  }
+  const ranking = ranked.map((vereador, index) => ({
+    posicao: index + 1,
+    vereadorId: vereador.id,
+    nome: vereador.nome,
+    foto: vereador.foto,
+    pontuacao: vereador.metricas.pontuacao,
+    metricas: vereador.metricas,
+  }));
+
+  const atualizadoEm = new Date().toISOString();
   await writeCache(
     'mvp:vereadores',
     'sapl',
     'vereadores',
     {
-      atualizadoEm: new Date().toISOString(),
+      atualizadoEm,
       legislatura: '20ª (2025 - 2028)',
       total: vereadores.length,
       vereadores,
-      normasOrganicas,
-      normasOrganicasTotal: normasOrganicas.length,
+      normasOrganicas: context.normasOrganicas,
+      normasOrganicasTotal: context.normasOrganicas.length,
+      ranking,
+      rankingPesos: RANKING_WEIGHTS,
+      rankingMetodologia: RANKING_METODOLOGIA,
+      rankingAtualizadoEm: atualizadoEm,
     },
     TTL_SECONDS,
   );
   console.log(
-    `[sync] mvp vereadores (${vereadores.length}, ${normasOrganicas.length} normas organicas)`,
+    `[sync] mvp vereadores (${vereadores.length}, ${context.normasOrganicas.length} normas organicas, top5: ${ranking
+      .slice(0, 5)
+      .map((item) => `${item.posicao}º ${item.nome} ${item.pontuacao}`)
+      .join(' | ')})`,
   );
 }
 
@@ -881,6 +1016,7 @@ type LeisContext = {
       temas: string[];
     }
   >;
+  normasOrganicas: NormaOrganica[];
 };
 
 function formatNumero(raw: string): string {
@@ -1053,7 +1189,21 @@ async function syncLeis(): Promise<LeisContext> {
       temas: norma.temas,
     });
   }
-  return { normaByMateria };
+
+  const normasOrganicas: NormaOrganica[] = normas
+    .filter((norma) => norma.tipoId === 3 || norma.tipoId === 4)
+    .map((norma) => ({
+      id: norma.id,
+      tipo: norma.tipo,
+      numero: norma.numero,
+      ano: norma.ano,
+      data: norma.data,
+      ementa: norma.ementa,
+      textoIntegral: norma.textoIntegral,
+      materiaId: norma.materiaId,
+    }));
+
+  return { normaByMateria, normasOrganicas };
 }
 
 async function syncProjetos(context: LeisContext | null): Promise<void> {
@@ -1164,12 +1314,14 @@ async function step(name: string, fn: () => Promise<void>): Promise<void> {
 
 await step('base', syncBase);
 await step('gastos', syncGastos);
-await step('vereadores', syncVereadores);
 await step('prefeito', syncPrefeito);
 await step('licitacoes', syncLicitacoes);
 let leisContext: LeisContext | null = null;
 await step('leis', async () => {
   leisContext = await syncLeis();
+});
+await step('vereadores', async () => {
+  await syncVereadores(leisContext);
 });
 await step('projetos', async () => {
   await syncProjetos(leisContext);

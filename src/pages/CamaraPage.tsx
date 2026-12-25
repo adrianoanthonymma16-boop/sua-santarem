@@ -10,7 +10,6 @@ import EventBusyIcon from '@mui/icons-material/EventBusy';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
 import HowToVoteIcon from '@mui/icons-material/HowToVote';
 import DescriptionIcon from '@mui/icons-material/Description';
-import PersonIcon from '@mui/icons-material/Person';
 import {
   EmptyState,
   ErrorState,
@@ -24,10 +23,13 @@ import {
   Surface,
 } from '../components/Page';
 import { PaginationControls } from '../components/PaginationControls';
+import { VereadorPhoto } from '../components/VereadorPhoto';
 import {
   formatDate,
   formatDateTime,
   formatNumber,
+  formatScore,
+  formatSignedScore,
   normalizeText,
 } from '../lib/format';
 import { usePagination } from '../lib/pagination';
@@ -36,6 +38,7 @@ import {
   type AusenciaRecente,
   type NormaOrganica,
   type ProjetoLei,
+  type RankingPesos,
   type Vereador,
   type VotoRecente,
 } from '../lib/mvp';
@@ -157,68 +160,176 @@ function FilterSelect({
   );
 }
 
-function VereadorPhoto({
+function RankingPanel({
   vereador,
-  variant,
+  pesos,
+  metodologia,
+  totalVereadores,
 }: {
   vereador: Vereador;
-  variant: 'card' | 'detail';
+  pesos?: RankingPesos;
+  metodologia?: string;
+  totalVereadores: number;
 }) {
-  const [failed, setFailed] = useState(false);
-  const src = vereador.foto?.trim();
-  const isDetail = variant === 'detail';
-  const width = isDetail ? 132 : 68;
-  const height = isDetail ? 168 : 86;
-
-  if (!src || failed) {
-    return (
-      <Box
-        aria-hidden="true"
-        sx={{
-          width,
-          height,
-          flexShrink: 0,
-          display: 'grid',
-          placeItems: 'center',
-          borderRadius: 2,
-          border: '1px solid var(--surface-border)',
-          bgcolor: 'var(--page-bg)',
-          color: 'var(--surface-muted)',
-        }}
-      >
-        <PersonIcon sx={{ fontSize: isDetail ? 56 : 32 }} />
-      </Box>
-    );
-  }
+  const metricas = vereador.metricas;
+  if (!metricas) return null;
+  const posicao = vereador.posicaoRanking ?? null;
+  const rows: Array<{
+    label: string;
+    count: number;
+    weight?: number;
+    points: number;
+  }> = [
+    {
+      label: 'Faltas justificadas',
+      count: metricas.faltas,
+      weight: pesos?.falta,
+      points: metricas.pontosFaltas,
+    },
+    {
+      label: 'Projetos não aprovados',
+      count: metricas.projetosNaoAprovados,
+      weight: pesos?.projetoApresentado,
+      points: metricas.pontosProjetos,
+    },
+    {
+      label: 'Projetos aprovados',
+      count: metricas.projetosAprovados,
+      weight: pesos?.projetoAprovado,
+      points: metricas.pontosAprovados,
+    },
+    {
+      label: 'Votações nominais',
+      count: metricas.votacoes,
+      weight: pesos?.votacao,
+      points: metricas.pontosVotacoes,
+    },
+  ];
 
   return (
-    <Box
-      component="img"
-      src={src}
-      alt={`Foto oficial de ${vereador.nome}`}
-      loading={isDetail ? 'eager' : 'lazy'}
-      decoding="async"
-      onError={() => setFailed(true)}
-      sx={{
-        width,
-        height,
-        flexShrink: 0,
-        objectFit: 'cover',
-        objectPosition: 'center top',
-        borderRadius: 2,
-        border: '1px solid var(--surface-border)',
-        bgcolor: 'var(--page-bg)',
-      }}
-    />
+    <Surface component="section" aria-label="Ranking estimado" sx={{ mb: 3 }}>
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: { xs: 'flex-start', sm: 'center' },
+          justifyContent: 'space-between',
+          flexDirection: { xs: 'column', sm: 'row' },
+          gap: 1.5,
+          mb: 2,
+        }}
+      >
+        <Box>
+          <Typography component="h2" sx={{ m: 0, fontSize: '1.2rem', fontWeight: 800 }}>
+            Ranking estimado
+          </Typography>
+          <Typography
+            component="p"
+            sx={{ m: 0, mt: 0.5, color: 'var(--surface-muted)', fontSize: '0.86rem', lineHeight: 1.5 }}
+          >
+            {posicao
+              ? `${posicao}º lugar entre ${formatNumber(totalVereadores)} vereadores`
+              : 'Posição não disponível neste snapshot'}{' '}
+            • pontuação calculada com dados do mandato atual
+          </Typography>
+        </Box>
+        <Box sx={{ textAlign: { xs: 'left', sm: 'right' } }}>
+          <Pill tone="positive">
+            {formatScore(metricas.pontuacao)} pts estimados
+          </Pill>
+        </Box>
+      </Box>
+
+      <Box
+        component="dl"
+        sx={{
+          m: 0,
+          display: 'grid',
+          gap: 1.5,
+          gridTemplateColumns: {
+            xs: '1fr',
+            sm: 'repeat(2, minmax(0, 1fr))',
+            lg: 'repeat(4, minmax(0, 1fr))',
+          },
+        }}
+      >
+        {rows.map((row) => (
+          <Box
+            key={row.label}
+            sx={{
+              border: '1px solid var(--surface-border)',
+              borderRadius: 2,
+              p: 1.5,
+              bgcolor: 'var(--page-bg)',
+            }}
+          >
+            <Typography
+              component="dt"
+              sx={{ m: 0, color: 'var(--surface-muted)', fontSize: '0.76rem', fontWeight: 700 }}
+            >
+              {row.label}
+            </Typography>
+            <Typography
+              component="dd"
+              sx={{
+                m: 0,
+                mt: 0.5,
+                fontSize: '1.15rem',
+                fontWeight: 800,
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              {formatSignedScore(row.points)} pts
+            </Typography>
+            <Typography
+              component="p"
+              sx={{ m: 0, mt: 0.25, color: 'var(--surface-muted)', fontSize: '0.76rem' }}
+            >
+              {formatNumber(row.count)} registro(s)
+              {row.weight !== undefined
+                ? ` × ${formatSignedScore(row.weight)}`
+                : ''}
+            </Typography>
+          </Box>
+        ))}
+      </Box>
+
+      <Typography
+        component="p"
+        sx={{ m: 0, mt: 1.5, color: 'var(--surface-muted)', fontSize: '0.8rem', lineHeight: 1.55 }}
+      >
+        {metodologia ??
+          'A pontuação é uma estimativa própria do portal, não uma nota oficial da Câmara Municipal. São usados apenas registros do mandato atual disponíveis no SAPL.'}{' '}
+        <Box
+          component="a"
+          href="#/sobre"
+          sx={{
+            color: 'var(--brand-blue, #0b5597)',
+            fontWeight: 700,
+            textDecoration: 'underline',
+            textUnderlineOffset: '3px',
+          }}
+        >
+          Entenda a metodologia
+        </Box>
+        .
+      </Typography>
+
+    </Surface>
   );
 }
 
 function VereadorDetail({
   vereador,
   normasOrganicas,
+  rankingPesos,
+  rankingMetodologia,
+  totalVereadores,
 }: {
   vereador: Vereador;
   normasOrganicas: NormaOrganica[];
+  rankingPesos?: RankingPesos;
+  rankingMetodologia?: string;
+  totalVereadores: number;
 }) {
   const [tab, setTab] = useState<DetailTab>('faltas');
   const [yearFilter, setYearFilter] = useState('todos');
@@ -359,9 +470,9 @@ function VereadorDetail({
   );
 
   const tabTotals: Record<DetailTab, number> = {
-    faltas: vereador.ausenciasTotal,
-    votacoes: vereador.votosTotal,
-    projetos: vereador.projetosTotal,
+    faltas: vereador.metricas?.faltas ?? vereador.ausenciasTotal,
+    votacoes: vereador.metricas?.votacoes ?? vereador.votosTotal,
+    projetos: projetos.length,
     'leis-organicas':
       (vereador.leisOrganicasTotal ?? leisOrganicas.length) + normas.length,
   };
@@ -374,18 +485,18 @@ function VereadorDetail({
 
   const emptyMessage =
     tab === 'faltas'
-      ? 'Nenhuma justificativa de ausência registrada para este vereador.'
+      ? 'Nenhuma justificativa de ausência registrada para este vereador no mandato atual.'
       : tab === 'votacoes'
-        ? 'Nenhuma votação nominal registrada para este vereador.'
+        ? 'Nenhuma votação nominal registrada para este vereador no mandato atual.'
         : tab === 'projetos'
-          ? 'Nenhum projeto de lei de autoria deste vereador foi encontrado no mandato atual.'
+          ? 'Nenhum projeto de autoria deste vereador foi encontrado no mandato atual.'
           : 'Nenhuma Lei Orgânica, emenda ou Projeto de Emenda à Lei Orgânica (PELO) foi encontrado.';
 
   const tabSubtitle: Record<DetailTab, string> = {
-    faltas: 'Justificativas de ausência protocoladas, ordenadas por data.',
-    votacoes: 'Votos nominais registrados no SAPL, mais recentes primeiro.',
+    faltas: 'Justificativas de ausência protocoladas no mandato atual, ordenadas por data.',
+    votacoes: 'Votos nominais registrados no mandato atual, mais recentes primeiro.',
     projetos:
-      'Projetos de Lei Ordinária e Complementar de autoria do vereador no mandato atual.',
+      'Projetos de autoria do vereador no mandato atual — lei ordinária, complementar, resolução, decreto legislativo, anteprojeto e lei de terras. Os PELO ficam na aba Leis Orgânicas.',
     'leis-organicas':
       'Lei Orgânica municipal, emendas promulgadas e Projetos de Emenda à Lei Orgânica (PELO) de autoria do vereador, conforme normas e matérias do SAPL.',
   };
@@ -419,8 +530,23 @@ function VereadorDetail({
           {vereador.votosRecebidos !== null && (
             <Pill>{formatNumber(vereador.votosRecebidos)} votos recebidos</Pill>
           )}
+          {vereador.posicaoRanking !== null &&
+            vereador.posicaoRanking !== undefined &&
+            vereador.metricas && (
+              <Pill tone="positive">
+                {vereador.posicaoRanking}º lugar no ranking estimado •{' '}
+                {formatScore(vereador.metricas.pontuacao)} pts
+              </Pill>
+            )}
         </Box>
       </PageHeader>
+
+      <RankingPanel
+        vereador={vereador}
+        pesos={rankingPesos}
+        metodologia={rankingMetodologia}
+        totalVereadores={totalVereadores}
+      />
 
       <Box
         sx={{
@@ -433,22 +559,25 @@ function VereadorDetail({
         <StatCard
           label="Presenças registradas"
           value={formatNumber(vereador.presencasTotal)}
-          helper="Registros de presença em sessões plenárias"
+          helper="Sessões plenárias no mandato atual"
         />
         <StatCard
-          label="Faltas / ausências"
+          label="Faltas justificadas"
           value={formatNumber(vereador.ausenciasTotal)}
-          helper="Justificativas de ausência protocoladas"
+          helper="Justificativas de ausência no mandato atual"
         />
         <StatCard
           label="Votações nominais"
           value={formatNumber(vereador.votosTotal)}
-          helper="Votos registrados no SAPL"
+          helper="Votos registrados no mandato atual"
         />
         <StatCard
-          label="Projetos de lei"
-          value={formatNumber(vereador.projetosTotal)}
-          helper="Leis ordinárias e complementares no mandato"
+          label="Projetos e PELO"
+          value={formatNumber(
+            vereador.metricas?.projetosApresentados ??
+              projetos.length + leisOrganicas.length,
+          )}
+          helper="Apresentados no mandato atual (todos os tipos)"
         />
       </Box>
 
@@ -511,7 +640,7 @@ function VereadorDetail({
                   : tab === 'votacoes'
                     ? 'Votos registrados'
                     : tab === 'projetos'
-                      ? 'Projetos de lei apresentados'
+                      ? 'Projetos apresentados'
                       : 'Leis Orgânicas e Emendas'
               }
               subtitle={tabSubtitle[tab]}
@@ -731,12 +860,26 @@ function VereadorDetail({
                           >
                             {project.ementa || 'Ementa não informada pela Câmara.'}
                           </Typography>
-                          {project.norma?.textoIntegral && (
-                            <Box sx={{ mt: 1 }}>
-                              <ExternalLink href={project.norma.textoIntegral}>
-                                Promulgada como {project.norma.tipo} nº {project.norma.numero}/
-                                {project.norma.ano} — abrir PDF
-                              </ExternalLink>
+                          {project.norma && (
+                            <Box
+                              sx={{
+                                mt: 1,
+                                display: 'flex',
+                                flexWrap: 'wrap',
+                                alignItems: 'center',
+                                gap: 1,
+                              }}
+                            >
+                              <Pill tone="positive">
+                                Promulgado •{' '}
+                                {project.norma.titulo ||
+                                  `${project.norma.tipo} nº ${project.norma.numero}/${project.norma.ano}`}
+                              </Pill>
+                              {project.norma.textoIntegral && (
+                                <ExternalLink href={project.norma.textoIntegral}>
+                                  Abrir norma oficial (PDF)
+                                </ExternalLink>
+                              )}
                             </Box>
                           )}
                         </Box>
@@ -830,6 +973,28 @@ function VereadorDetail({
                         >
                           {project.ementa || 'Ementa não informada pela Câmara.'}
                         </Typography>
+                        {project.norma && (
+                          <Box
+                            sx={{
+                              mt: 1,
+                              display: 'flex',
+                              flexWrap: 'wrap',
+                              alignItems: 'center',
+                              gap: 1,
+                            }}
+                          >
+                            <Pill tone="positive">
+                              Aprovado •{' '}
+                              {project.norma.titulo ||
+                                `${project.norma.tipo} nº ${project.norma.numero}/${project.norma.ano}`}
+                            </Pill>
+                            {project.norma.textoIntegral && (
+                              <ExternalLink href={project.norma.textoIntegral}>
+                                Abrir norma oficial (PDF)
+                              </ExternalLink>
+                            )}
+                          </Box>
+                        )}
                       </Box>
                     );
                   })}
@@ -870,7 +1035,7 @@ function VereadorDetail({
 
         <Surface component="aside" aria-label="Dados de contato e mandato">
           <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.75, mb: 2 }}>
-            <VereadorPhoto vereador={vereador} variant="detail" />
+            <VereadorPhoto nome={vereador.nome} foto={vereador.foto} variant="detail" />
             <Typography component="span" sx={{ color: 'var(--surface-muted)', fontSize: '0.74rem', textAlign: 'center' }}>
               Foto oficial — SAPL da Câmara Municipal
             </Typography>
@@ -909,7 +1074,7 @@ function VereadorDetail({
             </Box>
             <Box>
               <Typography component="dt" sx={{ color: 'var(--surface-muted)', fontSize: '0.78rem', fontWeight: 700 }}>
-                Presenças x ausências
+                Presenças x ausências no mandato
               </Typography>
               <Typography component="dd" sx={{ m: 0, mt: 0.25, fontSize: '0.9rem' }}>
                 {countLabel(vereador.presencasTotal, 'presença', 'presenças')} e{' '}
@@ -999,22 +1164,38 @@ function CamaraPage({ id }: { id?: string }) {
         <VereadorDetail
           vereador={vereador}
           normasOrganicas={state.data.normasOrganicas ?? []}
+          rankingPesos={state.data.rankingPesos}
+          rankingMetodologia={state.data.rankingMetodologia}
+          totalVereadores={state.data.total}
         />
       </PageContainer>
     );
   }
 
-  const totalProjetos = vereadores.reduce((sum, item) => sum + item.projetosTotal, 0);
-  const totalVotos = vereadores.reduce((sum, item) => sum + item.votosTotal, 0);
-  const totalAusencias = vereadores.reduce((sum, item) => sum + item.ausenciasTotal, 0);
+  const totalProjetos = vereadores.reduce(
+    (sum, item) =>
+      sum +
+      (item.metricas?.projetosApresentados ??
+        item.projetosTotal +
+          (item.leisOrganicasTotal ?? item.leisOrganicas?.length ?? 0)),
+    0,
+  );
+  const totalVotos = vereadores.reduce(
+    (sum, item) => sum + (item.metricas?.votacoes ?? item.votosTotal),
+    0,
+  );
+  const totalAusencias = vereadores.reduce(
+    (sum, item) => sum + (item.metricas?.faltas ?? item.ausenciasTotal),
+    0,
+  );
 
   return (
     <PageContainer>
       <PageHeader
         eyebrow="Câmara Municipal"
         title="Vereadores de Santarém"
-        description={`Legislatura ${state.data.legislatura}. Presenças, faltas com justificativas, votações nominais, projetos de lei e leis orgânicas, conforme os registros públicos do SAPL.`}
-        updatedAt={state.data.atualizadoEm}
+        description={`Legislatura ${state.data.legislatura}. Presenças, faltas com justificativas, votações nominais, projetos, aprovações e leis orgânicas no mandato atual, conforme os registros públicos do SAPL, com ranking estimado próprio do portal.`}
+        updatedAt={state.data.rankingAtualizadoEm ?? state.data.atualizadoEm}
       />
 
       <Box
@@ -1026,9 +1207,9 @@ function CamaraPage({ id }: { id?: string }) {
         }}
       >
         <StatCard label="Vereadores" value={formatNumber(state.data.total)} helper="Mandatos ativos na legislatura" />
-        <StatCard label="Projetos de lei" value={formatNumber(totalProjetos)} helper="Autoria no mandato atual" />
-        <StatCard label="Votações nominais" value={formatNumber(totalVotos)} helper="Total de votos registrados" />
-        <StatCard label="Faltas justificadas" value={formatNumber(totalAusencias)} helper="Justificativas protocoladas" />
+        <StatCard label="Projetos e PELO" value={formatNumber(totalProjetos)} helper="Apresentados no mandato atual (todos os tipos)" />
+        <StatCard label="Votações nominais" value={formatNumber(totalVotos)} helper="Votos registrados no mandato atual" />
+        <StatCard label="Faltas justificadas" value={formatNumber(totalAusencias)} helper="Justificativas protocoladas no mandato atual" />
       </Box>
 
       <Surface component="section" aria-label="Lista de vereadores" sx={{ mb: 3 }}>
@@ -1048,8 +1229,8 @@ function CamaraPage({ id }: { id?: string }) {
             </Typography>
             <Typography component="p" sx={{ m: 0, mt: 0.5, color: 'var(--surface-muted)', fontSize: '0.88rem' }}>
               {formatNumber(filtered.length)} de {formatNumber(vereadores.length)} vereadores
-              encontrados. Abra o perfil para ver faltas, votações, projetos e leis
-              orgânicas com filtro por ano e mês.
+              encontrados. Abra o perfil para ver faltas, votações, projetos,
+              aprovações e leis orgânicas com filtro por ano e mês.
             </Typography>
           </Box>
           <Box
@@ -1118,7 +1299,7 @@ function CamaraPage({ id }: { id?: string }) {
                       }}
                     >
                       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.5, minWidth: 0 }}>
-                        <VereadorPhoto vereador={vereador} variant="card" />
+                        <VereadorPhoto nome={vereador.nome} foto={vereador.foto} variant="card" />
                         <Box sx={{ minWidth: 0, flex: 1 }}>
                           <Typography component="h3" sx={{ m: 0, fontSize: '1.08rem', fontWeight: 800 }}>
                             {vereador.nome}
@@ -1128,6 +1309,16 @@ function CamaraPage({ id }: { id?: string }) {
                               {vereador.nomeCompleto}
                             </Typography>
                           )}
+                          {vereador.posicaoRanking !== null &&
+                            vereador.posicaoRanking !== undefined &&
+                            vereador.metricas && (
+                              <Box sx={{ mt: 0.75 }}>
+                                <Pill tone={vereador.posicaoRanking <= 3 ? 'positive' : 'info'}>
+                                  {vereador.posicaoRanking}º no ranking estimado •{' '}
+                                  {formatScore(vereador.metricas.pontuacao)} pts
+                                </Pill>
+                              </Box>
+                            )}
                         </Box>
                       </Box>
                       <Box
@@ -1143,9 +1334,26 @@ function CamaraPage({ id }: { id?: string }) {
                       >
                         {[
                           { Icon: FactCheckIcon, label: 'Presenças', value: vereador.presencasTotal },
-                          { Icon: EventBusyIcon, label: 'Faltas', value: vereador.ausenciasTotal },
-                          { Icon: HowToVoteIcon, label: 'Votos', value: vereador.votosTotal },
-                          { Icon: DescriptionIcon, label: 'Projetos', value: vereador.projetosTotal },
+                          {
+                            Icon: EventBusyIcon,
+                            label: 'Faltas',
+                            value: vereador.metricas?.faltas ?? vereador.ausenciasTotal,
+                          },
+                          {
+                            Icon: HowToVoteIcon,
+                            label: 'Votações',
+                            value: vereador.metricas?.votacoes ?? vereador.votosTotal,
+                          },
+                          {
+                            Icon: DescriptionIcon,
+                            label: 'Projetos',
+                            value:
+                              vereador.metricas?.projetosApresentados ??
+                              vereador.projetosTotal +
+                                (vereador.leisOrganicasTotal ??
+                                  vereador.leisOrganicas?.length ??
+                                  0),
+                          },
                         ].map(({ Icon, label, value }) => (
                           <Box key={label} sx={{ minWidth: 0 }}>
                             <Typography

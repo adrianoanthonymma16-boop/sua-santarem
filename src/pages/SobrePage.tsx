@@ -55,17 +55,24 @@ function SobrePage() {
         <Surface component="section">
           <SectionHeading
             title="Como os dados são atualizados"
-            subtitle="Cache em duas camadas e limite de requisições."
+            subtitle="Rotina semanal, cache em duas camadas e limite de requisições."
           />
           <Box component="ul" sx={{ m: 0, pl: 2.25, display: 'grid', gap: 1.25, lineHeight: 1.6 }}>
             <li>
-              Um job agendado no GitHub Actions executa a sincronização e grava
-              snapshots no <strong>PostgreSQL (Neon)</strong> e no{' '}
-              <strong>Redis</strong>.
+              Um job agendado no GitHub Actions executa a sincronização
+              semanalmente (às segundas-feiras, 06:17 UTC) e grava snapshots no{' '}
+              <strong>PostgreSQL (Neon)</strong> e no <strong>Redis</strong>, com
+              validade de 8 dias para manter os dados disponíveis entre as
+              execuções.
             </li>
             <li>
               As requisições às APIs oficiais respeitam um limite abaixo de 60
               chamadas por minuto por provedor, com fila e janela deslizante.
+            </li>
+            <li>
+              A pontuação e as posições do ranking estimado dos vereadores são
+              recalculadas a cada sincronização a partir dos registros oficiais
+              do mandato atual.
             </li>
             <li>
               As páginas leem apenas dados do backend do portal. Se uma base
@@ -179,18 +186,58 @@ function SobrePage() {
                 p: 2,
               }}
             >
+              <Pill tone="neutral">Ranking estimado</Pill>
+              <Typography component="p" sx={{ m: 0, flex: '1 1 320px', lineHeight: 1.6 }}>
+                O ranking de vereadores exibido na página inicial e nos perfis é
+                uma <strong>estimativa própria do portal</strong>, não uma nota
+                oficial da Câmara Municipal. A pontuação usa a fórmula{' '}
+                <strong>
+                  0,2 × votações nominais + 0,7 × projetos apresentados não
+                  aprovados + 1,5 × projetos aprovados − 0,5 × faltas
+                </strong>
+                , considerando somente o mandato atual (a partir da data de início
+                do mandato registrada no SAPL, em 2025). As faltas são as justificativas de ausência
+                protocoladas no SAPL; as votações são os registros nominais de
+                voto (Sim, Não e Não Votou); os projetos incluem os tipos
+                oficiais de projeto, inclusive Projetos de Emenda à Lei Orgânica
+                (PELO). Como o campo de resultado do SAPL está vazio, a
+                aprovação é inferida pela existência de norma vinculada à
+                matéria (transformada em norma), e o projeto aprovado recebe
+                peso 1,5 no lugar de 0,7, sem dupla contagem. Empates são
+                desempatados por projetos aprovados, projetos apresentados,
+                votações, menos faltas e nome. A posição é recalculada a cada
+                sincronização semanal e pode divergir de avaliações da própria
+                Câmara ou de outros critérios de julgamento.
+              </Typography>
+            </Box>
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 1.25,
+                flexWrap: 'wrap',
+                border: '1px solid var(--surface-border)',
+                borderRadius: 2,
+                p: 2,
+              }}
+            >
               <Pill tone="neutral">Projetos apresentados</Pill>
               <Typography component="p" sx={{ m: 0, flex: '1 1 320px', lineHeight: 1.6 }}>
                 A situação dos projetos é derivada dos campos oficiais do SAPL:
                 projetos com norma vinculada aparecem como “Transformado em
                 norma”, os marcados como em tramitação aparecem como “Em
                 tramitação” e os demais como “Fora de tramitação” (sem norma
-                vinculada no SAPL). O campo de resultado do SAPL está vazio para
-                todos os projetos e não há relação oficial útil de temas nas
-                matérias; por isso os temas dos projetos usam os assuntos da
-                norma vinculada, quando houver. As tramitações detalhadas de
-                cada projeto não são carregadas para respeitar o limite de
-                requisições das APIs oficiais.
+                vinculada no SAPL). O dossiê de projetos reúne os tipos oficiais
+                1 (Projeto de Lei Ordinária), 2 (Projeto de Resolução), 5
+                (Projeto de Lei Complementar), 6 (Projeto de Decreto
+                Legislativo), 13 (Projeto de Emenda à Lei Orgânica), 14
+                (Ante-Projeto de Lei), 16 (Projeto de Lei de Terras) e 22
+                (Projeto de Decreto Legislativo Financeiro). O campo de
+                resultado do SAPL está vazio para todos os projetos e não há
+                relação oficial útil de temas nas matérias; por isso os temas
+                dos projetos usam os assuntos da norma vinculada, quando houver.
+                As tramitações detalhadas de cada projeto não são carregadas
+                para respeitar o limite de requisições das APIs oficiais.
               </Typography>
             </Box>
             <Box
